@@ -6,10 +6,15 @@
     width: 100vw !important;
     height: 100vh !important;
     height: 100dvh !important;
-    background-color: rgba(10, 10, 15, 0.90) !important;
+    background-color: rgba(10, 10, 15, 0.93) !important;
     z-index: 999999 !important;
-    backdrop-filter: blur(10px);
     font-family: 'Inter', 'Segoe UI', sans-serif;
+}
+
+/* Full-screen blur is costly on phones: it is recomputed on every frame while anything under or
+   inside it changes. Keep it only for mouse devices; on touch the slightly darker overlay is enough. */
+@media (hover: hover) and (pointer: fine) {
+    #dreamweaver-modal { background-color: rgba(10, 10, 15, 0.90) !important; backdrop-filter: blur(10px); }
 }
 
 .dw-flex-center {
@@ -28,8 +33,9 @@
     width: 100%;
     max-width: 440px;
     max-height: 90%;
-    background-color: rgba(22, 22, 26, 0.95);
-    backdrop-filter: blur(30px);
+    /* no backdrop-filter here: the panel is 95% opaque, so a second blur layer was invisible but
+       had to be recomputed on every frame of every animation inside the window */
+    background-color: rgba(22, 22, 26, 0.97);
     border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: 16px;
     box-shadow: 0 25px 50px rgba(0, 0, 0, 0.7) !important;
@@ -134,7 +140,6 @@
     z-index: 2000;
     max-height: 300px;
     overflow-y: auto;
-    backdrop-filter: blur(15px);
 }
 
 .dw-char-option {
@@ -185,6 +190,8 @@
     flex-grow: 1;
     scrollbar-width: thin;
     scrollbar-color: rgba(255, 255, 255, 0.15) transparent;
+    overscroll-behavior: contain; /* don't scroll the chat behind when reaching the end */
+    -webkit-overflow-scrolling: touch;
 }
 
 .dw-content::-webkit-scrollbar {
@@ -309,6 +316,34 @@
     box-sizing: border-box;
 }
 
+/* Accordion open state (class toggled in index.js). The content is laid out once and fades/slides
+   in with opacity + transform only, which the GPU handles without re-laying out the window. */
+.dw-category.dw-open > .dw-cat-content,
+.dw-sub-category.dw-open > .dw-sub-content {
+    display: block;
+    animation: dw-reveal 0.18s ease-out;
+}
+
+@keyframes dw-reveal {
+    from { opacity: 0; transform: translateY(-6px); }
+    to { opacity: 1; transform: none; }
+}
+
+.dw-chevron-sub { transition: transform 0.25s ease; }
+.dw-category.dw-open > .dw-cat-title .dw-chevron,
+.dw-sub-category.dw-open > .dw-sub-title .dw-chevron-sub {
+    transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .dw-category.dw-open > .dw-cat-content,
+    .dw-sub-category.dw-open > .dw-sub-content { animation: none; }
+}
+
+/* The reveal animation's transform would turn the section into the containing block of the
+   position:fixed expanded editor (and push it off screen) if expanded mid-animation. */
+#dreamweaver-modal.dw-has-expanded .dw-category.dw-open > .dw-cat-content { animation: none; }
+
 .dw-tag {
     display: inline-block;
     padding: 8px 14px;
@@ -321,7 +356,8 @@
     font-size: 0.85em;
     font-weight: 500;
     color: #D1D5DB;
-    transition: all 0.2s ease;
+    /* only the properties that actually change; "all" made the browser track every property of 257 tags */
+    transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.1s ease;
     box-shadow: 0 2px 5px rgba(0,0,0,0.2);
 }
 
@@ -441,7 +477,7 @@
     font-size: 0.85em;
     font-weight: 500;
     color: #D1D5DB;
-    transition: all 0.2s ease;
+    transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.1s ease;
 }
 .dw-fav-item:hover { border-color: #f5c542; color: #ffffff; }
 .dw-fav-item.active { font-weight: 600; border-color: transparent; }
@@ -543,14 +579,13 @@
     color: #af9ecc;
 }
 
-/* backdrop-filter makes the container the containing block for position:fixed children,
-   so the expanded editor would be clipped by its overflow:hidden. Drop it while expanded. */
-#dreamweaver-modal.dw-has-expanded .dw-flex-container {
-    backdrop-filter: none;
-}
+/* Note: never give .dw-flex-container (or the categories) a backdrop-filter, filter, transform or
+   contain: they would become the containing block for the position:fixed expanded editor below
+   and clip it with their overflow:hidden. */
 
 .dw-textarea-wrapper.expanded {
     position: fixed;
+    box-sizing: border-box; /* padding inside the width, so 100vw on phones doesn't overflow the screen */
     top: 50%;
     left: 50%;
     transform: translate(-50%, -50%);

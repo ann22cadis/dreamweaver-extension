@@ -782,17 +782,13 @@ async function init() {
         $('.dw-tag').filter(function(){return getTagName(this)===txt;}).removeClass('active');
         saveState();
     });
-    // Accordions: ignore clicks while animating (rapid clicks queued animations and
-    // desynced the chevron), and set the chevron from the target state instead of toggling.
-    const toggleSection = (title, contentSel, chevronSel) => {
-        const content = $(title).next(contentSel);
-        if (!content.length || content.is(':animated')) return;
-        const willOpen = !content.is(':visible');
-        $(title).find(chevronSel).toggleClass('fa-chevron-up', willOpen).toggleClass('fa-chevron-down', !willOpen);
-        content.slideToggle(200);
-    };
-    $(document).on('click', '.dw-cat-title', function() { toggleSection(this, '.dw-cat-content', '.dw-chevron'); });
-    $(document).on('click', '.dw-sub-title', function() { toggleSection(this, '.dw-sub-content', '.dw-chevron-sub'); });
+    // Accordions: just toggle a class. Showing/hiding and the reveal animation are pure CSS
+    // (opacity + transform, see .dw-open in style.css). The old jQuery slideToggle animated the
+    // height in JS, re-laying out and repainting the whole window (under the blur) on every frame,
+    // which stuttered on phones.
+    $(document).on('click', '.dw-cat-title, .dw-sub-title', function() {
+        $(this).parent().toggleClass('dw-open');
+    });
     $(document).on('click', '#dw-custom-add', () => {
         const n = $('#dw-custom-name').val().trim(), p = $('#dw-custom-prompt').val().trim();
         const editing = $('#dw-custom-name').data('editing');
