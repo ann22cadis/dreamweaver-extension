@@ -1,15 +1,64 @@
 #dreamweaver-modal {
     display: none;
     position: fixed !important;
-    top: 0 !important;
-    left: 0 !important;
-    width: 100vw !important;
-    height: 100vh !important;
-    height: 100dvh !important;
+    /* inset: 0 = exactly the content viewport. TauriTavern already removes the status bar, notch,
+       navigation bar and docked keyboard from it (docs/API/Layout.md), and in browsers
+       interactive-widget=resizes-content does the same for the keyboard. 100vw would also count a
+       desktop scrollbar. */
+    inset: 0 !important;
+    width: auto !important;
+    height: auto !important;
     background-color: rgba(10, 10, 15, 0.93) !important;
     z-index: 999999 !important;
     font-family: 'Inter', 'Segoe UI', sans-serif;
 }
+
+/* ─── Full-screen mode (class set in index.js: always on phones, toggle elsewhere) ───
+   Safe areas: with viewport-fit=cover a phone browser reports the notch/home bar in
+   env(safe-area-inset-*); inside TauriTavern these are 0 because the host already keeps the page
+   out of those areas, so the same padding is correct in both. */
+#dreamweaver-modal.dw-fullscreen .dw-flex-center {
+    padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+    align-items: stretch;
+    justify-content: stretch;
+}
+
+#dreamweaver-modal.dw-fullscreen .dw-flex-container {
+    width: 100%;
+    height: 100%;
+    max-width: none !important;
+    max-height: none !important;
+    margin: 0;
+    border: none;
+    border-radius: 0;
+    box-shadow: none !important;
+    background-color: rgb(22, 22, 26);
+}
+
+/* On wide screens keep the tag lists readable instead of stretching them across the monitor. */
+#dreamweaver-modal.dw-fullscreen .dw-content > *,
+#dreamweaver-modal.dw-fullscreen .dw-footer > * {
+    max-width: 960px;
+    margin-left: auto;
+    margin-right: auto;
+}
+
+@media (max-width: 600px) {
+    #dreamweaver-modal.dw-fullscreen .dw-header { padding: 14px 16px; }
+    #dreamweaver-modal.dw-fullscreen .dw-content { padding: 16px; }
+    #dreamweaver-modal.dw-fullscreen .dw-footer { padding: 12px 16px; }
+}
+
+#dw-fullscreen-toggle {
+    cursor: pointer;
+    font-size: 1.1em;
+    color: #9CA3AF;
+    transition: color 0.2s ease;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+#dw-fullscreen-toggle:hover { color: #63BABD; }
 
 /* Full-screen blur is costly on phones: it is recomputed on every frame while anything under or
    inside it changes. Keep it only for mouse devices; on touch the slightly darker overlay is enough. */

@@ -646,6 +646,27 @@ function updateCharBtn(name, url) {
     else $('#dw-char-btn').html('<i class="fa-solid fa-user"></i>');
 }
 
+// ─── Full-screen mode ────────────────────────────────────────────────────────
+// Phones (narrow screens) always get the full-screen layout; elsewhere it is a header toggle,
+// on by default and remembered in localStorage. No Fullscreen API: that hides the system bars and
+// in TauriTavern is a separate presentation state; a fixed panel over the content viewport is
+// what the host expects from extensions.
+const PHONE_QUERY = window.matchMedia('(max-width: 600px)');
+
+function isFullscreenPreferred() {
+    const v = lsLoad().__fullscreen;
+    return v === undefined ? true : !!v;
+}
+
+function applyFullscreen() {
+    const forced = PHONE_QUERY.matches;
+    const on = forced || isFullscreenPreferred();
+    $('#dreamweaver-modal').toggleClass('dw-fullscreen', on);
+    $('#dw-fullscreen-toggle').toggle(!forced)
+        .attr('title', on ? 'Окном' : 'На весь экран')
+        .find('i').toggleClass('fa-compress', on).toggleClass('fa-expand', !on);
+}
+
 function createUI() {
     if ($("#extensionsMenu").length > 0 && $("#dw-menu-item-container").length === 0) {
         $("#extensionsMenu").append(`<div id="dw-menu-item-container" class="extension_container interactable" tabindex="0"><div id="dw-menu-item" class="list-group-item flex-container flexGap5 interactable" tabindex="0"><div class="dw-icon-wrapper"><img src="${extensionFolderPath}img/icon.png" class="dw-menu-icon"></div><span>Dreamweaver</span></div></div>`);
@@ -674,8 +695,19 @@ async function init() {
         loadState();
         populateCharacterDropdown();
         $('#dw-char-list').stop(true, true).hide();
+        applyFullscreen();
         $('#dreamweaver-modal').stop(true, true).fadeIn(200);
     };
+    applyFullscreen();
+    // rotating a tablet / resizing a window across the phone breakpoint
+    if (PHONE_QUERY.addEventListener) PHONE_QUERY.addEventListener('change', applyFullscreen);
+    else if (PHONE_QUERY.addListener) PHONE_QUERY.addListener(applyFullscreen);
+    $(document).on('click', '#dw-fullscreen-toggle', () => {
+        const allData = lsLoad();
+        allData.__fullscreen = !isFullscreenPreferred();
+        lsSave(allData);
+        applyFullscreen();
+    });
     const closeModal = () => {
         if (collapseExpanded()) return;
         closeCharList();
