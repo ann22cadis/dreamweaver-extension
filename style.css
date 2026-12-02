@@ -680,6 +680,31 @@
     color: #111827;
 }
 
+/* Export / import of custom tags */
+.dw-custom-io {
+    display: flex;
+    gap: 8px;
+}
+
+.dw-custom-io button {
+    flex: 1;
+    background: transparent;
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    color: #9CA3AF;
+    border-radius: 8px;
+    padding: 8px;
+    cursor: pointer;
+    font-size: 0.8em;
+    font-weight: 500;
+    font-family: inherit;
+    transition: border-color 0.2s, color 0.2s;
+}
+
+.dw-custom-io button:hover {
+    border-color: #af9ecc;
+    color: #E5E7EB;
+}
+
 /* Footer & Controls */
 .dw-footer {
     padding: 16px 24px;

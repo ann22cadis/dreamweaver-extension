@@ -48,8 +48,74 @@ function lsSave(data) {
     try { localStorage.setItem(LS_KEY, JSON.stringify(data)); } catch (e) { console.error('DW lsSave:', e); }
 }
 
+// ─── Global settings ──────────────────────────────────────────────────────────
+// Data that must survive clearing the browser cache (custom tags, their kind, favorites, a few
+// preferences) lives in SillyTavern's extension_settings, i.e. the user's settings.json on the
+// server, which ST also backs up automatically. It is kept small and compact, and is saved only
+// when it actually changes (tag clicks only touch the chat file, not settings.json).
+// Per-chat tag selection lives in chat metadata (see below). localStorage is no longer written;
+// old global keys there are read once per device to migrate them.
+const SETTINGS_KEY = 'dreamweaver';
+let settingsStore = null;
+let lastSavedSettingsJson = null;
+
+function defaultSettings() {
+    return { custom: {}, customNeg: [], favorites: [], depth: '0', strength: null, smartBans: false, fullscreen: true };
+}
+
+function getSettings() {
+    if (settingsStore) return settingsStore;
+    const ctx = getContext();
+    const ext = ctx?.extensionSettings;
+    let store;
+    if (ext) {
+        if (!ext[SETTINGS_KEY] || typeof ext[SETTINGS_KEY] !== 'object') ext[SETTINGS_KEY] = defaultSettings();
+        store = ext[SETTINGS_KEY];
+    } else {
+        store = lsLoad().__settings || defaultSettings(); // no ST settings API: keep working locally
+    }
+    for (const [k, v] of Object.entries(defaultSettings())) if (store[k] === undefined) store[k] = v;
+    settingsStore = store;
+    lastSavedSettingsJson = JSON.stringify(store);
+    migrateLocalStorageSettings(store);
+    return store;
+}
+
+// Once per device: merge the old localStorage globals into settings without overwriting anything
+// that already came from another device.
+function migrateLocalStorageSettings(store) {
+    const ls = lsLoad();
+    if (ls.__migratedToSettings) return;
+    if (ls.__custom) for (const [n, p] of Object.entries(ls.__custom)) if (!(n in store.custom)) store.custom[n] = p;
+    for (const n of ls.__customNeg || []) if (!store.customNeg.includes(n)) store.customNeg.push(n);
+    for (const n of ls.__favorites || []) if (!store.favorites.includes(n)) store.favorites.push(n);
+    if (ls.__depth !== undefined && store.depth === '0') store.depth = String(ls.__depth);
+    if (ls.__strength !== undefined && store.strength == null) store.strength = ls.__strength;
+    if (ls.__smartBans) store.smartBans = true;
+    if (ls.__fullscreen !== undefined) store.fullscreen = !!ls.__fullscreen;
+    ls.__migratedToSettings = true;
+    lsSave(ls);
+    saveSettings();
+}
+
+// Persist only if something changed since the last save.
+function saveSettings() {
+    const store = getSettings();
+    const json = JSON.stringify(store);
+    if (json === lastSavedSettingsJson) return;
+    lastSavedSettingsJson = json;
+    const ctx = getContext();
+    if (ctx?.extensionSettings?.[SETTINGS_KEY] === store && typeof ctx.saveSettingsDebounced === 'function') {
+        ctx.saveSettingsDebounced();
+    } else {
+        const ls = lsLoad();
+        ls.__settings = store;
+        lsSave(ls);
+    }
+}
+
 // Per-chat state lives in chat metadata (saved inside the chat file, so it survives export/import).
-// localStorage is kept for global data (custom tags, depth) and as a read-only fallback for old chats.
+// localStorage per-chat entries remain only as a read-only fallback for chats from before v2.11.
 
 function emptyChatData() {
     return { lastTarget: 'all', all: { enabled: true, tags: [] }, chars: {} };
@@ -389,25 +455,30 @@ function saveState() {
             if (!chatData.chars) chatData.chars = {};
             chatData.chars[currentTargetChar] = state;
         }
-        const allData = lsLoad();
-        allData.__custom = customPromptsData;
-        allData.__customNeg = [...customNegative].filter(n => n in customPromptsData);
-        allData.__depth = document.getElementById('dw-depth-input')?.value || '0';
-        allData.__strength = getStrength();
-        allData.__smartBans = isSmartBansOn();
-        allData.__favorites = favoriteTags;
-        lsSave(allData);
+        storeGlobalsFromUI();
         setChatData(chatData);
         updateSummaryUI();
     } catch (e) { console.error("[DW] saveState:", e); }
 }
 
+// Copy the global part of the UI state into settings (saved only if it changed).
+function storeGlobalsFromUI() {
+    const s = getSettings();
+    s.custom = customPromptsData;
+    s.customNeg = [...customNegative].filter(n => n in customPromptsData);
+    s.favorites = favoriteTags.slice();
+    s.depth = document.getElementById('dw-depth-input')?.value || '0';
+    s.strength = getStrength();
+    s.smartBans = isSmartBansOn();
+    saveSettings();
+}
+
 function loadState() {
     try {
         const chatId = getChatId();
-        const allData = lsLoad();
-        customPromptsData = allData.__custom || {};
-        customNegative = new Set(allData.__customNeg || []);
+        const settings = getSettings();
+        customPromptsData = settings.custom;
+        customNegative = new Set(settings.customNeg);
         // Custom tags embedded in an imported chat: add the ones this device doesn't have yet.
         const meta = getContext()?.chatMetadata?.[META_KEY];
         const embedded = meta?.custom;
@@ -421,15 +492,15 @@ function loadState() {
                     added = true;
                 }
             }
-            if (added) { allData.__custom = customPromptsData; allData.__customNeg = [...customNegative]; lsSave(allData); }
+            if (added) { settings.customNeg = [...customNegative]; saveSettings(); }
         }
         const depthInput = document.getElementById('dw-depth-input');
-        if (depthInput && allData.__depth !== undefined) depthInput.value = allData.__depth;
+        if (depthInput && settings.depth != null) depthInput.value = settings.depth;
         // Existing users have no saved strength: keep the old wording (level 3) and don't touch their depth.
-        $('#dw-strength-input').val(STRENGTH_LEVELS[allData.__strength] ? allData.__strength : DEFAULT_STRENGTH);
+        $('#dw-strength-input').val(STRENGTH_LEVELS[settings.strength] ? settings.strength : DEFAULT_STRENGTH);
         updateStrengthLabel();
-        $('#dw-smart-bans').prop('checked', !!allData.__smartBans);
-        favoriteTags = Array.isArray(allData.__favorites) ? allData.__favorites.filter(n => typeof n === 'string') : [];
+        $('#dw-smart-bans').prop('checked', !!settings.smartBans);
+        favoriteTags = Array.isArray(settings.favorites) ? settings.favorites.filter(n => typeof n === 'string') : [];
         if (chatId) migrateLegacyChatData(chatId);
         renderCustomTags();
         if (!chatId) {
@@ -591,9 +662,8 @@ function toggleFavorite(name, on) {
     if (on === undefined) on = !has;
     if (on && !has) favoriteTags.push(name);
     if (!on && has) favoriteTags = favoriteTags.filter(n => n !== name);
-    const allData = lsLoad();
-    allData.__favorites = favoriteTags;
-    lsSave(allData);
+    getSettings().favorites = favoriteTags.slice();
+    saveSettings();
     renderFavorites();
 }
 
@@ -646,6 +716,26 @@ function updateCharBtn(name, url) {
     else $('#dw-char-btn').html('<i class="fa-solid fa-user"></i>');
 }
 
+// Accepts our export format ({ type: 'dreamweaver-tags', tags: [...] }) and a plain { name: prompt } map.
+function parseImportedTags(data) {
+    const list = Array.isArray(data?.tags) ? data.tags
+        : (data && typeof data === 'object' && !Array.isArray(data))
+            ? Object.entries(data).filter(([, v]) => typeof v === 'string').map(([name, prompt]) => ({ name, prompt }))
+            : null;
+    if (!list) throw new Error('unsupported format');
+    return list
+        .filter(t => t && typeof t.name === 'string' && typeof t.prompt === 'string' && t.name.trim() && t.prompt.trim())
+        .map(t => ({ name: t.name.trim(), prompt: t.prompt.trim(), negative: !!t.negative }));
+}
+
+// SillyTavern's toastr if present, otherwise the console.
+function notify(type, message) {
+    try {
+        if (window.toastr && typeof window.toastr[type] === 'function') { window.toastr[type](message, 'Dreamweaver'); return; }
+    } catch { /* ignore */ }
+    console.log(`[DW] ${message}`);
+}
+
 // ─── Full-screen mode ────────────────────────────────────────────────────────
 // Phones (narrow screens) always get the full-screen layout; elsewhere it is a header toggle,
 // on by default and remembered in localStorage. No Fullscreen API: that hides the system bars and
@@ -654,8 +744,7 @@ function updateCharBtn(name, url) {
 const PHONE_QUERY = window.matchMedia('(max-width: 600px)');
 
 function isFullscreenPreferred() {
-    const v = lsLoad().__fullscreen;
-    return v === undefined ? true : !!v;
+    return getSettings().fullscreen !== false;
 }
 
 function applyFullscreen() {
@@ -703,9 +792,8 @@ async function init() {
     if (PHONE_QUERY.addEventListener) PHONE_QUERY.addEventListener('change', applyFullscreen);
     else if (PHONE_QUERY.addListener) PHONE_QUERY.addListener(applyFullscreen);
     $(document).on('click', '#dw-fullscreen-toggle', () => {
-        const allData = lsLoad();
-        allData.__fullscreen = !isFullscreenPreferred();
-        lsSave(allData);
+        getSettings().fullscreen = !isFullscreenPreferred();
+        saveSettings();
         applyFullscreen();
     });
     const closeModal = () => {
@@ -820,6 +908,55 @@ async function init() {
     // which stuttered on phones.
     $(document).on('click', '.dw-cat-title, .dw-sub-title', function() {
         $(this).parent().toggleClass('dw-open');
+    });
+    // ─── Export / import of custom tags ───
+    $(document).on('click', '#dw-custom-export', () => {
+        const names = Object.keys(customPromptsData);
+        if (!names.length) { notify('info', 'Нет кастомных тегов для экспорта'); return; }
+        const payload = {
+            type: 'dreamweaver-tags',
+            version: 1,
+            exported: new Date().toISOString(),
+            tags: names.map(name => ({ name, prompt: customPromptsData[name], negative: customNegative.has(name) })),
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `dreamweaver-tags-${new Date().toISOString().slice(0, 10)}.json`;
+        a.click();
+        // TauriTavern saves a[download] through its native bridge and reads the blob asynchronously,
+        // so the URL must outlive the click.
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+    });
+    $(document).on('click', '#dw-custom-import', () => $('#dw-custom-import-file').val('').trigger('click'));
+    $(document).on('change', '#dw-custom-import-file', async function () {
+        const file = this.files?.[0];
+        if (!file) return;
+        let tags;
+        try {
+            tags = parseImportedTags(JSON.parse(await file.text()));
+        } catch (e) {
+            console.error('[DW] import:', e);
+            notify('error', 'Не удалось прочитать файл: это не файл тегов Dreamweaver');
+            return;
+        }
+        if (!tags.length) { notify('info', 'В файле нет тегов'); return; }
+        const conflicts = tags.filter(t => t.name in customPromptsData && customPromptsData[t.name] !== t.prompt);
+        const replace = conflicts.length > 0 &&
+            confirm(`${conflicts.length} тег(ов) с такими же названиями уже есть, но с другим текстом. Заменить их версией из файла?\n\nОК — заменить, Отмена — оставить ваши.`);
+        let added = 0, replaced = 0;
+        for (const t of tags) {
+            const exists = t.name in customPromptsData;
+            if (exists && customPromptsData[t.name] !== t.prompt && !replace) continue;
+            if (!exists) added++;
+            else if (customPromptsData[t.name] !== t.prompt) replaced++;
+            customPromptsData[t.name] = t.prompt;
+            if (t.negative) customNegative.add(t.name); else customNegative.delete(t.name);
+        }
+        renderCustomTags();
+        saveState();
+        notify('success', `Импорт: добавлено ${added}, заменено ${replaced}`);
     });
     $(document).on('click', '#dw-custom-add', () => {
         const n = $('#dw-custom-name').val().trim(), p = $('#dw-custom-prompt').val().trim();
