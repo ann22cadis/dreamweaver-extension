@@ -10,6 +10,7 @@
                         </div>
                         <div id="dw-char-list" style="display: none;"></div>
                     </div>
+                    <div id="dw-preview-toggle" title="Что уходит в ИИ: какие промпты и на какой глубине отправляются"><i class="fa-solid fa-eye"></i></div>
                     <div id="dw-power-toggle" title="Включить/Выключить расширение" class="active"><i class="fa-solid fa-power-off"></i></div>
                     <div id="dw-info-toggle" title="Показать описания тегов"><i class="fa-solid fa-book-open"></i></div>
                     <div id="dw-fullscreen-toggle" title="Окном"><i class="fa-solid fa-compress"></i></div>
@@ -20,7 +21,7 @@
             <div class="dw-content">
 
                 <!-- ИЗБРАННОЕ -->
-                <div class="dw-category cat-favorites dw-open">
+                <div class="dw-category cat-favorites">
                     <div class="dw-cat-title"><i class="fa-solid fa-star"></i><h4>Избранное</h4><i class="fa-solid fa-chevron-down dw-chevron"></i></div>
                     <div class="dw-cat-content">
                         <div id="dw-fav-empty">Нажмите <i class="fa-solid fa-star"></i> на любом теге, чтобы закрепить его здесь.</div>
@@ -574,12 +575,22 @@
                     <label class="dw-smart-bans-label" title="Запреты на слова (ИИ-штампы, кальки, русские реалии, тире, эмодзи, звёздочки) отправляются, только когда эти слова появились в последних 6 ответах, и называются только найденные слова. Запреты на поведение отправляются всегда.">
                         <input type="checkbox" id="dw-smart-bans"> Запреты по факту: только замеченные слова
                     </label>
+                    <button type="button" class="dw-pv-open" title="Показать точный текст правил и запретов и глубину, на которой каждый уйдёт"><i class="fa-solid fa-eye"></i> Что уходит в ИИ</button>
                 </div>
                 <div class="dw-footer-controls">
                     <div class="dw-footer-title">Выбрано:</div>
                     <div class="dw-depth-group"><div class="dw-depth-container" title="Глубина правил: на сколько сообщений от конца чата вставляются выбранные теги. Ползунок силы меняет её сам."><label for="dw-depth-input">Глубина:</label><input type="number" id="dw-depth-input" value="0" min="0" max="99"></div><div class="dw-depth-container dw-ban-depth" title="Глубина запретов: отдельный блок, вставляется на эту глубину. 0 значит в самом конце чата, сразу перед ответом. Там модель учитывает инструкции сильнее всего. Ползунок силы её не меняет."><i class="fa-solid fa-ban"></i><label for="dw-ban-depth-input">Запреты:</label><input type="number" id="dw-ban-depth-input" value="0" min="0" max="99"></div></div>
                 </div>
                 <div id="dw-selected-tags">Ничего не выбрано</div>
+            </div>
+
+            <div id="dw-preview">
+                <div class="dw-pv-bar">
+                    <div class="dw-pv-bartitle">Что уходит в ИИ</div>
+                    <div id="dw-preview-close" title="Закрыть просмотр">&#10006;</div>
+                </div>
+                <div id="dw-preview-sub" class="dw-pv-sub"></div>
+                <div id="dw-preview-body"></div>
             </div>
             
         </div>

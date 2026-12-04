@@ -7,10 +7,50 @@
        desktop scrollbar. */
     inset: 0 !important;
     width: auto !important;
-    height: auto !important;
+    /* SillyTavern puts transform + perspective on <html>, so <html> (not the screen) becomes the box
+       this fixed modal is sized against, and on phones <html> is 0px tall: with height:auto the modal
+       collapsed to nothing. Take the height explicitly: ST's own --doc-height (kept equal to the
+       visible viewport, keyboard included), else the dynamic viewport height. */
+    height: 100vh !important;
+    height: var(--doc-height, 100dvh) !important;
     background-color: rgba(10, 10, 15, 0.93) !important;
     z-index: 999999 !important;
-    font-family: 'Inter', 'Segoe UI', sans-serif;
+}
+
+/* ─── Isolation from the SillyTavern theme ───
+   Everything inside the window inherits from <body>, which carries the user's theme: text color,
+   font size, a text-shadow (the "shadow width" setting puts a halo on every letter), letter and word
+   spacing. Pin all of it here so the window looks the same under any theme. */
+#dreamweaver-modal {
+    font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
+    font-size: 16px;
+    font-weight: 400;
+    font-style: normal;
+    line-height: 1.4;
+    letter-spacing: normal;
+    word-spacing: normal;
+    text-align: left;
+    text-indent: 0;
+    text-transform: none;
+    text-decoration: none;
+    text-shadow: none;
+    color: #E5E7EB;
+    -webkit-text-stroke: 0;
+    -webkit-font-smoothing: antialiased;
+}
+
+/* the halo must never come back through a theme rule aimed at some element type */
+#dreamweaver-modal,
+#dreamweaver-modal *,
+#dreamweaver-modal *::before,
+#dreamweaver-modal *::after {
+    text-shadow: none !important;
+}
+
+/* form controls get their own fonts from the theme (some themes even force them with !important) */
+#dreamweaver-modal :is(input, textarea, select, button) {
+    font-family: inherit !important;
+    letter-spacing: inherit;
 }
 
 /* ─── Full-screen mode (class set in index.js: always on phones, toggle elsewhere) ───
@@ -77,6 +117,7 @@
 }
 
 .dw-flex-container {
+    position: relative;
     display: flex;
     flex-direction: column;
     width: 100%;
@@ -115,9 +156,18 @@
     display: flex;
     align-items: center;
     gap: 16px;
+    flex: none; /* the buttons never shrink: the title gives way first */
+    margin-left: auto;
+}
+.dw-header h3 { min-width: 0; overflow: hidden; white-space: nowrap; margin-right: 12px; }
+.dw-header { container-type: inline-size; }
+/* No room for both: keep the buttons, drop the name */
+@container (max-width: 430px) {
+    .dw-header h3 { display: none; }
+    .dw-header-controls { gap: 14px; }
 }
 
-#dw-info-toggle, #dw-close, #dw-power-toggle {
+#dw-info-toggle, #dw-preview-toggle, #dw-close, #dw-power-toggle {
     cursor: pointer;
     font-size: 1.2em;
     color: #9CA3AF;
@@ -370,6 +420,13 @@
 .dw-category.dw-open > .dw-cat-content,
 .dw-sub-category.dw-open > .dw-sub-content {
     display: block;
+}
+
+/* The reveal plays only for a section the user has just opened (.dw-anim, set for a moment by the
+   click handler). A section that is simply open must not animate: an animation restarts every
+   time the window goes from display:none to visible, so open sections kept "opening" by themselves. */
+.dw-category.dw-open.dw-anim > .dw-cat-content,
+.dw-sub-category.dw-open.dw-anim > .dw-sub-content {
     animation: dw-reveal 0.18s ease-out;
 }
 
@@ -385,13 +442,13 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .dw-category.dw-open > .dw-cat-content,
-    .dw-sub-category.dw-open > .dw-sub-content { animation: none; }
+    .dw-category.dw-open.dw-anim > .dw-cat-content,
+    .dw-sub-category.dw-open.dw-anim > .dw-sub-content { animation: none; }
 }
 
 /* The reveal animation's transform would turn the section into the containing block of the
    position:fixed expanded editor (and push it off screen) if expanded mid-animation. */
-#dreamweaver-modal.dw-has-expanded .dw-category.dw-open > .dw-cat-content { animation: none; }
+#dreamweaver-modal.dw-has-expanded .dw-category.dw-open > .dw-cat-content { animation: none !important; }
 
 .dw-tag {
     display: inline-block;
@@ -721,6 +778,7 @@
 }
 
 .dw-footer-title {
+    white-space: nowrap;
     font-size: 0.8em;
     font-weight: 600;
     color: #9CA3AF;
@@ -826,16 +884,51 @@
     user-select: none;
 }
 
-#dw-smart-bans {
+/* The theme draws its own checkbox (colors from theme variables, a tick in ::before): redraw it here */
+#dreamweaver-modal #dw-smart-bans {
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
+    position: relative;
+    flex: none;
+    width: 16px;
+    height: 16px;
     margin: 0;
-    accent-color: #e57373;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    border-radius: 4px;
+    background: #111827;
+    box-shadow: none;
+    outline: none;
     cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
 }
+
+#dreamweaver-modal #dw-smart-bans::before {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 10px;
+    height: 10px;
+    background: #111827;
+    box-shadow: none;
+    clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
+    transform: scale(0);
+    transition: transform 0.12s ease;
+}
+
+#dreamweaver-modal #dw-smart-bans:checked { background: #e57373; border-color: #e57373; }
+#dreamweaver-modal #dw-smart-bans:checked::before { transform: scale(1); }
+#dreamweaver-modal #dw-smart-bans:hover { border-color: rgba(255, 255, 255, 0.55); }
+#dreamweaver-modal #dw-smart-bans:focus-visible { outline: 2px solid #63BABD; outline-offset: 2px; }
 
 /* Smart bans: prohibition not sent right now (nothing found in recent replies) */
 .dw-summary-tag.sum-negative.sum-sleeping {
     opacity: 0.45;
-    border: 1px dashed rgba(229, 115, 115, 0.8);
+    border-style: dashed;
+    border-color: rgba(229, 115, 115, 0.8);
 }
 
 /* Selected Tags Summary Area */
@@ -843,12 +936,21 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
+    /* One row that scrolls to the right, so many selected tags never grow the footer. The total is in
+       the title ("Выбрано: N"). The fade on the right edge shows there is more to scroll. */
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
     font-size: 0.85em;
     color: #9CA3AF;
 }
 
 .dw-summary-tag {
     padding: 6px 12px;
+    border: 1px solid transparent; /* always there, so a dashed border (sleeping / inherited) never changes the height */
     border-radius: 6px;
     font-weight: 600;
     font-size: 0.9em;
@@ -951,6 +1053,13 @@
 .dw-custom-item.active .dw-custom-actions { opacity: 0.6; }
 .dw-custom-item.active:hover .dw-custom-actions { opacity: 1; }
 
+#dw-selected-tags::-webkit-scrollbar { display: none; }
+#dw-selected-tags.dw-more {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
+}
+#dw-selected-tags .dw-summary-tag { flex: none; white-space: nowrap; }
+
 /* Mobile Optimizations */
 @media (max-width: 600px) {
     .dw-flex-container {
@@ -1001,3 +1110,117 @@
         top: 5px !important;
     }
     }
+
+/* ─── Preview: what is sent to the chat ─── */
+#dw-preview-toggle.active { color: #63BABD; }
+#dw-preview-toggle:hover { color: #E5E7EB; }
+
+#dw-preview {
+    display: none;
+    position: absolute;
+    inset: 0;
+    z-index: 40;
+    flex-direction: column;
+    background: rgb(22, 22, 26);
+}
+#dreamweaver-modal.dw-preview-open #dw-preview { display: flex; }
+
+.dw-pv-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 20px;
+    background-color: rgba(18, 18, 22, 0.95);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    flex: none;
+}
+.dw-pv-bartitle { font-size: 1.1em; font-weight: 600; color: #E5E7EB; }
+#dw-preview-close { cursor: pointer; color: #9CA3AF; font-size: 1.1em; padding: 4px; }
+#dw-preview-close:hover { color: #E5E7EB; }
+.dw-pv-sub { padding: 12px 20px 0; font-size: 0.8em; color: #9CA3AF; flex: none; }
+.dw-pv-sub:empty { display: none; }
+
+#dw-preview-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 16px 20px 24px;
+}
+
+.dw-pv-note { padding: 16px; border-radius: 10px; background: rgba(255, 255, 255, 0.04); color: #9CA3AF; font-size: 0.9em; }
+.dw-pv-note.dw-pv-off { color: #e57373; }
+
+.dw-pv-gap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 8px 0;
+    font-size: 0.75em;
+    color: #6B7280;
+}
+.dw-pv-gap::before { content: ''; width: 2px; height: 20px; border-radius: 1px; background: rgba(255, 255, 255, 0.14); margin: 0 7px; flex: none; }
+
+.dw-pv-card {
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    overflow: hidden;
+}
+.dw-pv-rules { border-color: rgba(99, 186, 189, 0.45); }
+.dw-pv-bans { border-color: rgba(229, 115, 115, 0.5); }
+.dw-pv-card.dw-pv-empty { border-style: dashed; background: transparent; border-color: rgba(255, 255, 255, 0.18); }
+
+.dw-pv-head { display: flex; align-items: center; gap: 12px; padding: 10px 14px; font-size: 0.85em; }
+.dw-pv-title { font-weight: 600; color: #E5E7EB; display: flex; align-items: center; gap: 8px; }
+.dw-pv-rules .dw-pv-title i { color: #63BABD; }
+.dw-pv-bans .dw-pv-title i { color: #e57373; }
+.dw-pv-depth, .dw-pv-size { color: #9CA3AF; font-size: 0.9em; font-variant-numeric: tabular-nums; }
+.dw-pv-depth { margin-left: auto; }
+.dw-pv-copy {
+    background: transparent;
+    border: 0;
+    color: #9CA3AF;
+    padding: 4px 6px;
+    border-radius: 6px;
+    cursor: pointer;
+}
+.dw-pv-copy:hover { color: #E5E7EB; background: rgba(255, 255, 255, 0.08); }
+
+.dw-pv-text {
+    margin: 0;
+    padding: 12px 14px;
+    background: rgba(0, 0, 0, 0.25);
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    color: #D1D5DB;
+    font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+    font-size: 0.75em;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+}
+.dw-pv-hint { padding: 8px 14px 10px; font-size: 0.75em; color: #6B7280; }
+.dw-pv-why { padding: 0 14px 12px; font-size: 0.85em; color: #9CA3AF; }
+
+/* The footer button that opens the preview: text, so it can be found */
+#dreamweaver-modal .dw-pv-open {
+    flex-basis: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 38px;
+    margin-top: 8px;
+    padding: 0 12px;
+    background: transparent;
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 8px;
+    color: #E5E7EB;
+    font-size: 0.85em;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+#dreamweaver-modal .dw-pv-open:hover { background: rgba(255, 255, 255, 0.06); border-color: rgba(99, 186, 189, 0.6); }
+#dreamweaver-modal .dw-pv-open .fa-solid { color: #63BABD; }

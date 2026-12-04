@@ -389,8 +389,8 @@ function compilePromptString(tagNames, targetChar, { strength = DEFAULT_STRENGTH
     }
     let bans = '';
     if (negatives.length) {
-        const intro = forChar ? `These limits apply to the character ${targetChar} and to the narration of their scenes.\n` : '';
-        bans = `<dreamweaver_limits>\n${intro}${level.negative}\n${negatives.join('\n')}\n\n${LIMITS_RULES}\n</dreamweaver_limits>`;
+        // Prohibitions are not tied to a character: they hold for the whole reply and all narration.
+        bans = `<dreamweaver_limits>\n${level.negative}\n${negatives.join('\n')}\n\n${LIMITS_RULES}\n</dreamweaver_limits>`;
     }
     return { main, bans };
 }
@@ -404,59 +404,143 @@ function readDepth(id) {
     return el ? Math.min(99, Math.max(0, parseInt(el.value, 10) || 0)) : 0;
 }
 
+// What goes into the chat right now: the rules block and the prohibitions block with their depths.
+// Used both for the real injection and for the preview, so the preview can never disagree with it.
+function computeInjection(context) {
+    const out = { state: 'ok', main: '', bans: '', depth: readDepth('dw-depth-input'), banDepth: readDepth('dw-ban-depth-input'),
+        strength: getStrength(), every: 1, includePositive: true, activeTags: [], speaker: null, hasBanTags: false, nextRulesIn: 0 };
+    if (!context) { out.state = 'nocontext'; return out; }
+    const chatId = getChatId();
+    if (!chatId) { out.state = 'nochat'; return out; }
+    if (!$('#dw-power-toggle').hasClass('active')) { out.state = 'off'; return out; }
+
+    const chatData = getChatData(chatId);
+    let activeTags = [];
+    if (chatData.all?.enabled && chatData.all?.tags) activeTags.push(...chatData.all.tags);
+    const speakerName = context.name2 || null;
+    out.speaker = speakerName;
+    if (speakerName && chatData.chars?.[speakerName]?.enabled && chatData.chars[speakerName].tags) {
+        activeTags.push(...chatData.chars[speakerName].tags);
+    }
+    activeTags = [...new Set(activeTags)];
+    out.activeTags = activeTags;
+    if (activeTags.length === 0) { out.state = 'empty'; return out; }
+
+    out.every = STRENGTH_LEVELS[out.strength].every;
+    // On low strength the rules ride along only every N-th reply (prohibitions always do).
+    const count = getReplyCount(context);
+    out.includePositive = out.every <= 1 || count % out.every === 0;
+    if (!out.includePositive) out.nextRulesIn = out.every - (count % out.every);
+    const recentTexts = isSmartBansOn() ? getRecentReplies(context) : null;
+    const { main, bans } = compilePromptString(activeTags, speakerName, { strength: out.strength, includePositive: out.includePositive, recentTexts });
+    out.main = main;
+    out.bans = bans;
+    out.hasBanTags = activeTags.some(t => customPromptsData[t] ? customNegative.has(t) : getTagType(findTagEl(t)) === 'sum-negative');
+    return out;
+}
+
 function sendPromptToCore() {
     try {
         console.log('[DW] sendPromptToCore invoked');
         const context = getContext();
         if (!context) { console.error('[DW] Critical: No context'); return; }
+        if (!getChatId()) { console.warn('[DW] No chatId - skipping injection'); return; }
 
-        const chatId = getChatId();
-        if (!chatId) { console.warn('[DW] No chatId - skipping injection'); return; }
-
-        const depthValue = readDepth('dw-depth-input');
-        const banDepthValue = readDepth('dw-ban-depth-input');
-        const clear = () => {
-            context.setExtensionPrompt(extensionName, '', extension_prompt_types.IN_CHAT, 0);
-            context.setExtensionPrompt(BANS_KEY, '', extension_prompt_types.IN_CHAT, 0);
-        };
-
-        const chatData = getChatData(chatId);
-
-        if (!$('#dw-power-toggle').hasClass('active')) {
-            clear();
-            return;
-        }
-
-        let activeTags = [];
-        if (chatData.all?.enabled && chatData.all?.tags) {
-            activeTags.push(...chatData.all.tags);
-        }
-
-        const speakerName = context.name2 || null;
-        if (speakerName && chatData.chars?.[speakerName]?.enabled && chatData.chars[speakerName].tags) {
-            activeTags.push(...chatData.chars[speakerName].tags);
-        }
-
-        activeTags = [...new Set(activeTags)];
-
-        if (activeTags.length === 0) {
-            clear();
-            return;
-        }
-
-        const strength = getStrength();
-        const every = STRENGTH_LEVELS[strength].every;
-        // On low strength the rules ride along only every N-th reply (prohibitions always do).
-        const includePositive = every <= 1 || getReplyCount(context) % every === 0;
-        const recentTexts = isSmartBansOn() ? getRecentReplies(context) : null;
-        const { main, bans } = compilePromptString(activeTags, speakerName, { strength, includePositive, recentTexts });
-        context.setExtensionPrompt(extensionName, main, extension_prompt_types.IN_CHAT, depthValue);
-        context.setExtensionPrompt(BANS_KEY, bans, extension_prompt_types.IN_CHAT, banDepthValue);
-        if (!main && !bans) { console.log('[DW] Prompt empty - cleared'); return; }
-        console.log('[DW] ✅ SUCCESS: rules at depth', depthValue, main ? '' : '(none this turn)', '| limits at depth', banDepthValue, bans ? '' : '(none)', '| strength', strength);
+        const r = computeInjection(context);
+        // Always set both slots: an empty string clears a block that was sent before.
+        context.setExtensionPrompt(extensionName, r.main, extension_prompt_types.IN_CHAT, r.depth);
+        context.setExtensionPrompt(BANS_KEY, r.bans, extension_prompt_types.IN_CHAT, r.banDepth);
+        if (!r.main && !r.bans) { console.log('[DW] Prompt empty - cleared'); return; }
+        console.log('[DW] ✅ SUCCESS: rules at depth', r.depth, r.main ? '' : '(none this turn)', '| limits at depth', r.banDepth, r.bans ? '' : '(none)', '| strength', r.strength);
     } catch (e) {
         console.error("[DW] sendPromptToCore Error:", e);
     }
+}
+
+// ─── Preview: what is sent to the chat ────────────────────────────────────────
+
+function isPreviewOpen() {
+    return $('#dreamweaver-modal').hasClass('dw-preview-open');
+}
+
+function plural(n, one, few, many) {
+    const m10 = n % 10, m100 = n % 100;
+    return n + ' ' + (m10 === 1 && m100 !== 11 ? one : (m10 >= 2 && m10 <= 4 && (m100 < 10 || m100 >= 20) ? few : many));
+}
+
+function refreshPreview() {
+    if (!isPreviewOpen()) return;
+    const body = $('#dw-preview-body').empty();
+    let r;
+    try { r = computeInjection(getContext()); } catch (e) { r = { state: 'nocontext' }; console.error('[DW] preview:', e); }
+
+    const note = (cls, text) => body.append($('<div class="dw-pv-note"></div>').addClass(cls).text(text));
+    const strengthName = STRENGTH_LEVELS[getStrength()].name;
+    if (r.state === 'nocontext' || r.state === 'nochat') { note('', 'Откройте чат: промпты вставляются в конкретный чат.'); return; }
+    if (r.state === 'off') { note('dw-pv-off', 'Расширение выключено (кнопка питания вверху). Ничего не отправляется.'); return; }
+    if (r.state === 'empty') { note('', 'Теги не выбраны, в чат ничего не уходит.'); return; }
+
+    const who = r.speaker ? `персонаж ${r.speaker}` : 'без выбранного персонажа';
+    $('#dw-preview-sub').text(`Сила «${strengthName}», ${who}. Это ровно то, что будет вставлено перед следующим ответом.`);
+
+    // One entry per block, ordered like SillyTavern inserts them: the bigger the depth, the earlier in the chat.
+    const entries = [
+        { kind: 'rules', title: 'Правила', depth: r.depth, text: r.main },
+        { kind: 'bans', title: 'Запреты', depth: r.banDepth, text: r.bans },
+    ];
+    entries.sort((a, b) => b.depth - a.depth); // stable: rules stay before bans on the same depth
+
+    const gap = (text) => body.append($('<div class="dw-pv-gap"></div>').text(text));
+    gap('начало чата и все более ранние сообщения');
+    let prevDepth = null;
+    entries.forEach(e => {
+        if (prevDepth !== null) {
+            const between = prevDepth - e.depth;
+            gap(between > 0 ? `дальше ${plural(between, 'сообщение', 'сообщения', 'сообщений')} чата` : 'та же глубина: блоки идут подряд');
+        }
+        prevDepth = e.depth;
+
+        const card = $('<div class="dw-pv-card"></div>').addClass('dw-pv-' + e.kind);
+        const head = $('<div class="dw-pv-head"></div>');
+        head.append($('<span class="dw-pv-title"></span>').html(e.kind === 'bans' ? '<i class="fa-solid fa-ban"></i> ' : '<i class="fa-solid fa-feather"></i> ').append(document.createTextNode(e.title)));
+        head.append($('<span class="dw-pv-depth"></span>').text('глубина ' + e.depth));
+        card.append(head);
+        if (e.text) {
+            head.append($('<span class="dw-pv-size"></span>').text(e.text.length + ' зн.'));
+            head.append($('<button type="button" class="dw-pv-copy" title="Скопировать"><i class="fa-solid fa-copy"></i></button>').attr('data-kind', e.kind));
+            card.append($('<pre class="dw-pv-text"></pre>').text(e.text));
+            if (e.text.includes('{{')) card.append($('<div class="dw-pv-hint"></div>').text('Макросы {{char}} и {{user}} SillyTavern подставит сам при отправке.'));
+            if (e.kind === 'bans' && isSmartBansOn()) {
+                // word prohibitions that are not in the block right now because their words were not seen
+                const recent = getRecentReplies(getContext());
+                const waiting = r.activeTags.filter(t => !customPromptsData[t] && DETECTORS[t] && getTagType(findTagEl(t)) === 'sum-negative' && !detectViolations(t, recent).length);
+                if (waiting.length) card.append($('<div class="dw-pv-hint"></div>').text('Ждут, слов не нашлось в последних ответах: ' + waiting.join(', ') + '.'));
+            }
+        } else {
+            card.addClass('dw-pv-empty');
+            let why;
+            if (e.kind === 'rules') {
+                why = r.activeTags.every(t => (customPromptsData[t] ? customNegative.has(t) : getTagType(findTagEl(t)) === 'sum-negative'))
+                    ? 'Правил нет: выбраны только запреты.'
+                    : (!r.includePositive
+                        ? `В этом ответе правила не отправляются: на силе «${strengthName}» они уходят раз в ${r.every} ответа. Следующий раз через ${plural(r.nextRulesIn, 'ответ', 'ответа', 'ответов')}.`
+                        : 'Правил нет.');
+            } else {
+                why = r.hasBanTags
+                    ? `Запреты ждут: включено «Запреты по факту», а запрещённых слов в последних ${SMART_WINDOW} ответах не нашлось.`
+                    : 'Запретов нет.';
+            }
+            card.append($('<div class="dw-pv-why"></div>').text(why));
+        }
+        body.append(card);
+    });
+    gap(prevDepth > 0 ? `дальше ${plural(prevDepth, 'сообщение', 'сообщения', 'сообщений')} чата, потом ответ` : 'сразу после последнего сообщения пишется ответ');
+}
+
+function setPreviewOpen(open) {
+    $('#dreamweaver-modal').toggleClass('dw-preview-open', !!open);
+    $('#dw-preview-toggle').toggleClass('active', !!open);
+    if (open) refreshPreview();
 }
 
 // ─── Save / Load ──────────────────────────────────────────────────────────────
@@ -594,6 +678,11 @@ function setCustomKind(kind) {
 }
 
 function updateSummaryUI() {
+    // Rebuilding the footer must not move anything: remember both scroll positions and put them back.
+    const contentEl = document.querySelector('#dreamweaver-modal .dw-content');
+    const stripEl = document.getElementById('dw-selected-tags');
+    const keepTop = contentEl ? contentEl.scrollTop : 0;
+    const keepLeft = stripEl ? stripEl.scrollLeft : 0;
     const selectedUI = [];
     const processedTags = new Set();
     
@@ -619,6 +708,8 @@ function updateSummaryUI() {
         }
     }
 
+    // The list below scrolls when long, so the total goes into the title.
+    $('.dw-footer-title').text(selectedUI.length ? `Выбрано: ${selectedUI.length}` : 'Выбрано:');
     const summaryContainer = $('#dw-selected-tags');
     let recentTexts = null;
     if (isSmartBansOn()) {
@@ -640,7 +731,20 @@ function updateSummaryUI() {
         });
     } else { summaryContainer.text('Ничего не выбрано'); }
     renderFavorites();
+    if (stripEl) stripEl.scrollLeft = keepLeft;
+    if (contentEl) contentEl.scrollTop = keepTop;
+    updateSelectedStrip();
+    refreshPreview();
 }
+
+// The selected tags are one scrolling row; the fade on the right edge shows there is more.
+function updateSelectedStrip() {
+    const el = document.getElementById('dw-selected-tags');
+    if (!el) return;
+    const more = el.scrollWidth - el.clientWidth - el.scrollLeft > 2;
+    $(el).toggleClass('dw-more', more);
+}
+
 
 // ─── Favorites ───────────────────────────────────────────────────────────────
 // Favorites are shortcuts, not copies: they have no .dw-tag class (so they never count as selected
@@ -779,6 +883,37 @@ function applyFullscreen() {
         .find('i').toggleClass('fa-compress', on).toggleClass('fa-expand', !on);
 }
 
+// ─── Which sections are open ─────────────────────────────────────────────────
+// Remembered on this device (UI state, not worth a settings.json write) so the window opens the
+// way it was left. With nothing remembered yet, only "Избранное" is open, and only if it has tags.
+const OPEN_KEY = 'dw_ui_open';
+
+function sectionKey(el) {
+    const $el = $(el);
+    if ($el.hasClass('dw-category')) return ($el.attr('class').match(/cat-[a-z]+/) || [''])[0];
+    return 'sub:' + $el.children('.dw-sub-title').find('h5').text().trim();
+}
+
+function saveOpenState() {
+    try {
+        const open = $('#dreamweaver-modal .dw-category.dw-open, #dreamweaver-modal .dw-sub-category.dw-open').map(function () { return sectionKey(this); }).get();
+        localStorage.setItem(OPEN_KEY, JSON.stringify(open));
+    } catch { /* storage unavailable: the state just isn't remembered */ }
+}
+
+function restoreOpenState() {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(OPEN_KEY)); } catch { saved = null; }
+    const all = $('#dreamweaver-modal .dw-category, #dreamweaver-modal .dw-sub-category');
+    if (!Array.isArray(saved)) {
+        all.removeClass('dw-open');
+        $('.cat-favorites').toggleClass('dw-open', favoriteTags.length > 0);
+        return;
+    }
+    const open = new Set(saved);
+    all.each(function () { $(this).toggleClass('dw-open', open.has(sectionKey(this))); });
+}
+
 function createUI() {
     if ($("#extensionsMenu").length > 0 && $("#dw-menu-item-container").length === 0) {
         $("#extensionsMenu").append(`<div id="dw-menu-item-container" class="extension_container interactable" tabindex="0"><div id="dw-menu-item" class="list-group-item flex-container flexGap5 interactable" tabindex="0"><div class="dw-icon-wrapper"><img src="${extensionFolderPath}img/icon.png" class="dw-menu-icon"></div><span>Dreamweaver</span></div></div>`);
@@ -792,6 +927,7 @@ async function init() {
     addFavoriteStars();
     setInterval(createUI, 1000);
     loadState();
+    restoreOpenState();
     populateCharacterDropdown();
 
     const collapseExpanded = () => {
@@ -807,6 +943,7 @@ async function init() {
         loadState();
         populateCharacterDropdown();
         $('#dw-char-list').stop(true, true).hide();
+        setPreviewOpen(false);
         applyFullscreen();
         $('#dreamweaver-modal').stop(true, true).fadeIn(200);
     };
@@ -845,6 +982,7 @@ async function init() {
         e.preventDefault();
         e.stopPropagation();
         if ($('#dw-char-list').is(':visible')) closeCharList();
+        else if (isPreviewOpen() && !$('.dw-textarea-wrapper.expanded').length) setPreviewOpen(false);
         else closeModal();
     });
 
@@ -909,6 +1047,26 @@ async function init() {
         updateStrengthLabel();
         saveState();
     });
+    $(document).on('click', '#dw-preview-toggle, .dw-pv-open', () => setPreviewOpen(!isPreviewOpen()));
+    $(document).on('click', '#dw-preview-close', () => setPreviewOpen(false));
+    $(document).on('click', '.dw-pv-copy', async function () {
+        const text = $(this).closest('.dw-pv-card').find('.dw-pv-text').text();
+        try { await navigator.clipboard.writeText(text); notify('success', 'Скопировано'); }
+        catch {
+            const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
+            try { document.execCommand('copy'); notify('success', 'Скопировано'); } catch { notify('error', 'Не удалось скопировать'); }
+            ta.remove();
+        }
+    });
+    // mouse wheel scrolls the selected-tags row sideways; touch scrolls it natively
+    $('#dw-selected-tags').on('wheel', function (e) {
+        const ev = e.originalEvent;
+        if (this.scrollWidth <= this.clientWidth) return;
+        this.scrollLeft += Math.abs(ev.deltaX) > Math.abs(ev.deltaY) ? ev.deltaX : ev.deltaY;
+        e.preventDefault();
+        updateSelectedStrip();
+    }).on('scroll', updateSelectedStrip);
+    $(window).on('resize', updateSelectedStrip);
     $(document).on('click', '#dw-info-toggle', function() { $('#dreamweaver-modal').toggleClass('show-descriptions'); $(this).toggleClass('active'); });
     $(document).on('click', '#dw-custom-prompt-expand', function() {
         const wrapper = $(this).closest('.dw-textarea-wrapper');
@@ -930,7 +1088,12 @@ async function init() {
     // height in JS, re-laying out and repainting the whole window (under the blur) on every frame,
     // which stuttered on phones.
     $(document).on('click', '.dw-cat-title, .dw-sub-title', function() {
-        $(this).parent().toggleClass('dw-open');
+        const section = $(this).parent().toggleClass('dw-open');
+        if (section.hasClass('dw-open')) {
+            section.addClass('dw-anim');
+            setTimeout(() => section.removeClass('dw-anim'), 260);
+        }
+        saveOpenState();
     });
     // ─── Export / import of custom tags ───
     $(document).on('click', '#dw-custom-export', () => {
