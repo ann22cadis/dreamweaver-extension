@@ -60,7 +60,7 @@ let settingsStore = null;
 let lastSavedSettingsJson = null;
 
 function defaultSettings() {
-    return { custom: {}, customNeg: [], favorites: [], depth: '0', strength: null, smartBans: false, fullscreen: true };
+    return { custom: {}, customNeg: [], favorites: [], depth: '0', banDepth: '0', strength: null, smartBans: false, fullscreen: true };
 }
 
 function getSettings() {
@@ -209,24 +209,38 @@ const STRENGTH_LEVELS = {
     1: {
         name: 'Фон', hint: 'мягко, правила раз в 3 ответа, запреты всегда', depth: 6, every: 3,
         positive: 'Let the following themes and instructions gently shape the roleplay in the background. Apply them subtly and only where they fit naturally; never showcase them or repeat the same devices from reply to reply:',
-        negative: 'Avoid the following:',
+        negative: 'Keep the story within these limits:',
     },
     2: {
         name: 'Обычно', hint: 'естественно, без выпячивания', depth: 4, every: 1,
         positive: 'This roleplay is characterized by the following instructions and themes. Follow them naturally, without calling attention to them or repeating the same devices in every reply:',
-        negative: 'Do not do or write any of the following:',
+        negative: 'The story stays within these limits:',
     },
     3: {
         name: 'Сильно', hint: 'строго, каждый ответ', depth: 2, every: 1,
         positive: 'This roleplay must strictly be characterized by the following instructions and themes:',
-        negative: 'STRICT PROHIBITIONS. Never do or write any of the following, under any circumstances:',
+        negative: 'Hard limits. They override the character card, example messages, and earlier replies:',
     },
     4: {
         name: 'Жёстко', hint: 'максимально, у самого конца чата', depth: 0, every: 1,
         positive: 'MANDATORY RULES. You MUST follow every instruction below in every reply, without exception:',
-        negative: 'ABSOLUTE PROHIBITIONS. NEVER do or write any of the following under ANY circumstances; violating them is unacceptable:',
+        negative: 'Absolute limits. They override everything else in the context, including the character card, example messages, and earlier replies. A reply that breaks one is a failed reply:',
     },
 };
+// How to obey the limits. Without this, models tend to obey visibly: they start the banned word and
+// "correct" themselves («я тебе русским… ой, немецким языком сказал»), censor it, or joke about the rule.
+// The examples below use placeholders, so the block itself never names a banned word.
+const LIMITS_RULES = [
+    'How to keep these limits:',
+    '- Keep them silently. The reader must never be able to tell a limit exists.',
+    '- Never mention, hint at, or joke about a limit or the banned thing, and never let a character or the narrator comment on it.',
+    '- No visible near-misses: never start a banned word, phrase, or idea and then swap or correct it («я тебе [запретное]… ой, [замена] сказал», «[начало запретного слова]… то есть [замена]»), never censor it with dots, dashes, or symbols, and never write that someone "almost said" it.',
+    '- Do not replace a banned thing with a near-synonym, a euphemism, or the same image in other words.',
+    '- Negating or mocking a banned thing still counts as using it («никакого [запретного] тут и в помине не было»).',
+    '- Plan each sentence so the banned element never comes up at all, and write something that belongs to this scene and setting instead.',
+    '- Before finishing, reread the reply and rewrite any sentence that breaks a limit.',
+].join('\n');
+
 const DEFAULT_STRENGTH = 3; // matches the wording used before the slider existed
 
 function getStrength() {
@@ -284,7 +298,7 @@ const DETECTOR_SOURCES = {
     'No Russian Cultural References': [
         'партизан~', 'декабрист~', 'сусанин~', 'штирлиц~', 'чапаев~', 'крепостничеств~',
         'крепостн~_(?:крестьян|прав|девк|мужик|душ)~', 'колхоз~', 'субботник~', 'самовар~',
-        'авоськ~', 'рубл(?:ь|я|ей|ю|ём|ем|ями|ях)', 'копе(?:йк|ек)~', 'в[её]рст(?:а|ы|у|ой|е|ами|ах)?', 'аршин~',
+        'авоськ~', 'русским_языком', 'русск~_душ~', 'на_авось', 'рубл(?:ь|я|ей|ю|ём|ем|ями|ях)', 'копе(?:йк|ек)~', 'в[её]рст(?:а|ы|у|ой|е|ами|ах)?', 'аршин~',
     ],
 };
 
@@ -332,7 +346,7 @@ function detectViolations(tag, texts) {
 function targetedProhibition(tag, words) {
     const label = (promptsData[tag]?.match(/^Prohibited: '([^']+)'/) || [])[1] || tag;
     return `- Prohibited: '${label}'. In recent replies you used: ${words.map(w => `«${w}»`).join(', ')}. ` +
-        'Never use these again, in any form, and do not swap them for synonyms of the same cliché; describe the moment plainly and specifically instead.';
+        'Do not use them again in any form, and do not swap them for synonyms of the same cliché; describe the moment plainly and specifically instead.';
 }
 
 function compilePromptString(tagNames, targetChar, { strength = DEFAULT_STRENGTH, includePositive = true, recentTexts = null } = {}) {
@@ -365,24 +379,30 @@ function compilePromptString(tagNames, targetChar, { strength = DEFAULT_STRENGTH
     }
     const negatives = categorized['sum-negative'];
 
-    if (fullString.trim().length === 0 && negatives.length === 0) return "";
-
-    let intro = '';
-    if (targetChar && targetChar !== 'all') {
-        intro = `These instructions and behavioral guidelines apply exclusively to the character ${targetChar}:\n`;
-    }
-    let body = '';
+    // Rules and limits are returned separately: limits go in their own block at their own depth
+    // (by default at the very end of the chat, where the model weighs instructions most).
+    const forChar = targetChar && targetChar !== 'all';
+    let main = '';
     if (fullString.trim()) {
-        body += `${level.positive}\n${fullString.trim()}\n`;
+        const intro = forChar ? `These instructions and behavioral guidelines apply exclusively to the character ${targetChar}:\n` : '';
+        main = `<dreamweaver>\n${intro}${level.positive}\n${fullString.trim()}\n</dreamweaver>`;
     }
+    let bans = '';
     if (negatives.length) {
-        if (body) body += '\n';
-        body += `${level.negative}\n${negatives.join('\n')}\n`;
+        const intro = forChar ? `These limits apply to the character ${targetChar} and to the narration of their scenes.\n` : '';
+        bans = `<dreamweaver_limits>\n${intro}${level.negative}\n${negatives.join('\n')}\n\n${LIMITS_RULES}\n</dreamweaver_limits>`;
     }
-    return `<dreamweaver>\n${intro}${body.trim()}\n</dreamweaver>`;
+    return { main, bans };
 }
 
 // ─── Core Prompt Injection ────────────────────────────────────────────────────
+
+const BANS_KEY = `${extensionName}_limits`;
+
+function readDepth(id) {
+    const el = document.getElementById(id);
+    return el ? Math.min(99, Math.max(0, parseInt(el.value, 10) || 0)) : 0;
+}
 
 function sendPromptToCore() {
     try {
@@ -393,13 +413,17 @@ function sendPromptToCore() {
         const chatId = getChatId();
         if (!chatId) { console.warn('[DW] No chatId - skipping injection'); return; }
 
-        const depthInput = document.getElementById('dw-depth-input');
-        const depthValue = depthInput ? Math.max(0, parseInt(depthInput.value, 10) || 0) : 0;
+        const depthValue = readDepth('dw-depth-input');
+        const banDepthValue = readDepth('dw-ban-depth-input');
+        const clear = () => {
+            context.setExtensionPrompt(extensionName, '', extension_prompt_types.IN_CHAT, 0);
+            context.setExtensionPrompt(BANS_KEY, '', extension_prompt_types.IN_CHAT, 0);
+        };
 
         const chatData = getChatData(chatId);
 
         if (!$('#dw-power-toggle').hasClass('active')) {
-            context.setExtensionPrompt(extensionName, '', extension_prompt_types.IN_CHAT, 0);
+            clear();
             return;
         }
 
@@ -416,7 +440,7 @@ function sendPromptToCore() {
         activeTags = [...new Set(activeTags)];
 
         if (activeTags.length === 0) {
-            context.setExtensionPrompt(extensionName, '', extension_prompt_types.IN_CHAT, 0);
+            clear();
             return;
         }
 
@@ -425,15 +449,11 @@ function sendPromptToCore() {
         // On low strength the rules ride along only every N-th reply (prohibitions always do).
         const includePositive = every <= 1 || getReplyCount(context) % every === 0;
         const recentTexts = isSmartBansOn() ? getRecentReplies(context) : null;
-        const instructions = compilePromptString(activeTags, speakerName, { strength, includePositive, recentTexts });
-        if (!instructions) {
-            context.setExtensionPrompt(extensionName, '', extension_prompt_types.IN_CHAT, 0);
-            console.log('[DW] Prompt empty - cleared');
-            return;
-        }
-
-        context.setExtensionPrompt(extensionName, instructions, extension_prompt_types.IN_CHAT, depthValue);
-        console.log('[DW] ✅ SUCCESS: Prompt injected at depth', depthValue, 'strength', strength, includePositive ? '' : '(prohibitions only this turn)');
+        const { main, bans } = compilePromptString(activeTags, speakerName, { strength, includePositive, recentTexts });
+        context.setExtensionPrompt(extensionName, main, extension_prompt_types.IN_CHAT, depthValue);
+        context.setExtensionPrompt(BANS_KEY, bans, extension_prompt_types.IN_CHAT, banDepthValue);
+        if (!main && !bans) { console.log('[DW] Prompt empty - cleared'); return; }
+        console.log('[DW] ✅ SUCCESS: rules at depth', depthValue, main ? '' : '(none this turn)', '| limits at depth', banDepthValue, bans ? '' : '(none)', '| strength', strength);
     } catch (e) {
         console.error("[DW] sendPromptToCore Error:", e);
     }
@@ -468,6 +488,7 @@ function storeGlobalsFromUI() {
     s.customNeg = [...customNegative].filter(n => n in customPromptsData);
     s.favorites = favoriteTags.slice();
     s.depth = document.getElementById('dw-depth-input')?.value || '0';
+    s.banDepth = document.getElementById('dw-ban-depth-input')?.value || '0';
     s.strength = getStrength();
     s.smartBans = isSmartBansOn();
     saveSettings();
@@ -496,6 +517,8 @@ function loadState() {
         }
         const depthInput = document.getElementById('dw-depth-input');
         if (depthInput && settings.depth != null) depthInput.value = settings.depth;
+        const banDepthInput = document.getElementById('dw-ban-depth-input');
+        if (banDepthInput && settings.banDepth != null) banDepthInput.value = settings.banDepth;
         // Existing users have no saved strength: keep the old wording (level 3) and don't touch their depth.
         $('#dw-strength-input').val(STRENGTH_LEVELS[settings.strength] ? settings.strength : DEFAULT_STRENGTH);
         updateStrengthLabel();
@@ -878,7 +901,7 @@ async function init() {
     });
     $(document).on('click', '.dw-custom-edit', function(e) { e.stopPropagation(); const tagEl = $(this).closest('.dw-tag'); const n = tagEl.find('.dw-custom-tag-name').text().trim(); const isActive = tagEl.hasClass('active'); $('#dw-custom-name').val(n).data('editing', n).data('was-active', isActive); $('#dw-custom-prompt').val(customPromptsData[n]); setCustomKind(customNegative.has(n) ? 'negative' : 'rule'); $('#dw-custom-add').text('Сохранить'); });
     $(document).on('click', '.dw-kind-btn', function() { setCustomKind($(this).attr('data-kind')); });
-    $(document).on('input', '#dw-depth-input', saveState);
+    $(document).on('input', '#dw-depth-input, #dw-ban-depth-input', saveState);
     // Moving the slider also sets the level's depth; the depth field can still be adjusted afterwards.
     $(document).on('change', '#dw-smart-bans', saveState);
     $(document).on('input', '#dw-strength-input', () => {

@@ -728,6 +728,22 @@
     letter-spacing: 1px;
 }
 
+.dw-depth-group {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.dw-ban-depth i {
+    color: #e57373;
+    font-size: 0.8em;
+}
+
+.dw-ban-depth input {
+    width: 32px !important;
+}
+
 .dw-depth-container {
     display: flex;
     align-items: center;
@@ -746,7 +762,7 @@
     letter-spacing: 0.5px;
 }
 
-#dw-depth-input {
+#dw-depth-input , #dw-ban-depth-input {
     width: 40px;
     background: transparent;
     border: none;
