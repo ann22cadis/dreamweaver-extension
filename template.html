@@ -10,7 +10,6 @@
                         </div>
                         <div id="dw-char-list" style="display: none;"></div>
                     </div>
-                    <div id="dw-preview-toggle" title="Что уходит в ИИ: какие промпты и на какой глубине отправляются"><i class="fa-solid fa-eye"></i></div>
                     <div id="dw-power-toggle" title="Включить/Выключить расширение" class="active"><i class="fa-solid fa-power-off"></i></div>
                     <div id="dw-info-toggle" title="Показать описания тегов"><i class="fa-solid fa-book-open"></i></div>
                     <div id="dw-fullscreen-toggle" title="Окном"><i class="fa-solid fa-compress"></i></div>
@@ -24,6 +23,19 @@
                 <div class="dw-category cat-favorites">
                     <div class="dw-cat-title"><i class="fa-solid fa-star"></i><h4>Избранное</h4><i class="fa-solid fa-chevron-down dw-chevron"></i></div>
                     <div class="dw-cat-content">
+                        <div id="dw-presets">
+                            <div class="dw-presets-row">
+                                <span class="dw-presets-label"><i class="fa-solid fa-bookmark"></i> Наборы тегов</span>
+                                <button type="button" id="dw-preset-save" title="Сохранить выбранные теги, силу и глубины как набор"><i class="fa-solid fa-plus"></i> Сохранить</button>
+                            </div>
+                            <div id="dw-preset-form" hidden>
+                                <input type="text" id="dw-preset-name" maxlength="40" placeholder="Название набора" autocomplete="off">
+                                <button type="button" id="dw-preset-ok">Сохранить</button>
+                                <button type="button" id="dw-preset-cancel">Отмена</button>
+                            </div>
+                            <div id="dw-preset-list"></div>
+                        </div>
+                        <div class="dw-presets-label dw-fav-label"><i class="fa-solid fa-star"></i> Теги</div>
                         <div id="dw-fav-empty">Нажмите <i class="fa-solid fa-star"></i> на любом теге, чтобы закрепить его здесь.</div>
                         <div id="dw-fav-container"></div>
                     </div>
@@ -274,6 +286,66 @@
                                 <div class="dw-tag dw-behavior-tag" data-desc="Безразличен и лишен интереса к происходящему.">Apathetic</div>
                                 <div class="dw-tag dw-behavior-tag" data-desc="Загадочен, его мотивы трудно понять.">Enigmatic</div>
                                 <div class="dw-tag dw-behavior-tag" data-desc="Озорной, любит подшучивать и проказничать.">Mischievous</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ОТНОШЕНИЕ К ЮЗЕРУ -->
+                <div class="dw-category cat-attitude">
+                    <div class="dw-cat-title">
+                        <i class="fa-solid fa-people-arrows"></i>
+                        <h4>Отношение к юзеру</h4>
+                        <i class="fa-solid fa-chevron-down dw-chevron"></i>
+                    </div>
+                    <div class="dw-cat-content">
+                        <div class="dw-sub-category">
+                            <div class="dw-sub-title"><i class="fa-solid fa-sun"></i><h5>Тёплые</h5><i class="fa-solid fa-chevron-down dw-chevron-sub"></i></div>
+                            <div class="dw-sub-content">
+                                <div class="dw-tag dw-attitude-tag" data-desc="Доверяет и делится тайнами.">Trust</div>
+                                <div class="dw-tag dw-attitude-tag" data-desc="Уважает и хочет быть достойным.">Admiration</div>
+                                <div class="dw-tag dw-attitude-tag" data-desc="Помнит добро и хочет отплатить.">Gratitude</div>
+                                <div class="dw-tag dw-attitude-tag" data-desc="Ставит чужие интересы выше своих.">Devotion</div>
+                                <div class="dw-tag dw-attitude-tag" data-desc="Мягкость в мелочах.">Tenderness</div>
+                            </div>
+                        </div>
+                        <div class="dw-sub-category">
+                            <div class="dw-sub-title"><i class="fa-solid fa-snowflake"></i><h5>Холодные</h5><i class="fa-solid fa-chevron-down dw-chevron-sub"></i></div>
+                            <div class="dw-sub-content">
+                                <div class="dw-tag dw-attitude-tag" data-desc="Ждёт подвоха и проверяет слова.">Distrust</div>
+                                <div class="dw-tag dw-attitude-tag" data-desc="Нет дела до его слов и желаний.">Indifference</div>
+                                <div class="dw-tag dw-attitude-tag" data-desc="Смотрит свысока.">Contempt</div>
+                                <div class="dw-tag dw-attitude-tag" data-desc="Старая рана определяет тон.">Resentment</div>
+                                <div class="dw-tag dw-attitude-tag" data-desc="Ждал большего и не скрывает.">Disappointment</div>
+                                <div class="dw-tag dw-attitude-tag" data-desc="Говорит терпеливо и свысока.">Condescension</div>
+                            </div>
+                        </div>
+                        <div class="dw-sub-category">
+                            <div class="dw-sub-title"><i class="fa-solid fa-bolt"></i><h5>Напряжённые</h5><i class="fa-solid fa-chevron-down dw-chevron-sub"></i></div>
+                            <div class="dw-sub-content">
+                                <div class="dw-tag dw-attitude-tag" data-desc="Не хочет делить его с другими.">Jealousy</div>
+                                <div class="dw-tag dw-attitude-tag" data-desc="Постоянно меряется силами.">Rivalry</div>
+                                <div class="dw-tag dw-attitude-tag" data-desc="Держит дистанцию и следит.">Wariness</div>
+                                <div class="dw-tag dw-attitude-tag" data-desc="Боится его или того, что он может.">Fear</div>
+                                <div class="dw-tag dw-attitude-tag" data-desc="Чувствует себя обязанным.">Guilt</div>
+                            </div>
+                        </div>
+                        <div class="dw-sub-category">
+                            <div class="dw-sub-title"><i class="fa-solid fa-masks-theater"></i><h5>Игровые</h5><i class="fa-solid fa-chevron-down dw-chevron-sub"></i></div>
+                            <div class="dw-sub-content">
+                                <div class="dw-tag dw-attitude-tag" data-desc="Подкалывает и проверяет границы.">Teasing</div>
+                                <div class="dw-tag dw-attitude-tag" data-desc="Учит и ждёт роста.">Mentorship</div>
+                            </div>
+                        </div>
+                        <div class="dw-sub-category">
+                            <div class="dw-sub-title"><i class="fa-solid fa-globe"></i><h5>Статус юзера в мире</h5><i class="fa-solid fa-chevron-down dw-chevron-sub"></i></div>
+                            <div class="dw-sub-content">
+                                <div class="dw-tag dw-attitude-tag" data-desc="Один из многих, мир не вращается вокруг него.">NPC</div>
+                                <div class="dw-tag dw-attitude-tag" data-desc="Все тянутся к нему, у него всё получается.">Mary Sue</div>
+                                <div class="dw-tag dw-attitude-tag" data-desc="Судьба и знаки ведут к нему.">Prophesied One</div>
+                                <div class="dw-tag dw-attitude-tag" data-desc="Не из этого мира или круга.">Outsider</div>
+                                <div class="dw-tag dw-attitude-tag" data-desc="Слабее остальных, на него не ставят.">Underdog</div>
+                                <div class="dw-tag dw-attitude-tag" data-desc="Его знают в лицо.">Celebrity</div>
                             </div>
                         </div>
                     </div>
@@ -567,19 +639,25 @@
             </div>
             
             <div class="dw-footer">
-                <div class="dw-strength-container" title="Сила влияния тегов: формулировки, частота и глубина вставки">
-                    <label for="dw-strength-input">Сила:</label>
-                    <input type="range" id="dw-strength-input" min="1" max="4" step="1" value="3">
-                    <span id="dw-strength-name">Сильно</span>
-                    <span id="dw-strength-hint">строго, каждый ответ</span>
-                    <label class="dw-smart-bans-label" title="Запреты на слова (ИИ-штампы, кальки, русские реалии, тире, эмодзи, звёздочки) отправляются, только когда эти слова появились в последних 6 ответах, и называются только найденные слова. Запреты на поведение отправляются всегда.">
-                        <input type="checkbox" id="dw-smart-bans"> Запреты по факту: только замеченные слова
-                    </label>
+                <div class="dw-footer-grab" id="dw-footer-grab" role="button" tabindex="0" title="Настройки: сила, глубина, запреты по факту. Потяните вверх, чтобы раскрыть"><span class="dw-grab-bar"></span><i class="fa-solid fa-chevron-up dw-grab-chevron"></i></div>
+                <div class="dw-footer-settings" id="dw-footer-settings"><div class="dw-footer-settings-inner">
+                    <div class="dw-strength-container" title="Сила влияния тегов: формулировки, частота и глубина вставки">
+                        <label for="dw-strength-input">Сила:</label>
+                        <input type="range" id="dw-strength-input" min="1" max="4" step="1" value="3">
+                        <span id="dw-strength-name">Сильно</span>
+                        <span id="dw-strength-hint">строго, каждый ответ</span>
+                        <label class="dw-smart-bans-label" title="Запреты на слова (ИИ-штампы, кальки, русские реалии, тире, эмодзи, звёздочки) отправляются, только когда эти слова появились в последних 6 ответах, и называются только найденные слова. Запреты на поведение отправляются всегда.">
+                            <input type="checkbox" id="dw-smart-bans"> Запреты по факту: только замеченные слова
+                        </label>
+                    </div>
+                    <div class="dw-settings-group">
+                        <div class="dw-settings-label">Глубина вставки</div>
+                        <div class="dw-depth-group"><div class="dw-depth-container" title="Глубина правил: на сколько сообщений от конца чата вставляются выбранные теги. Ползунок силы меняет её сам."><label for="dw-depth-input">Глубина:</label><input type="number" id="dw-depth-input" value="0" min="0" max="99"></div><div class="dw-depth-container dw-ban-depth" title="Глубина запретов: отдельный блок, вставляется на эту глубину. 0 значит в самом конце чата, сразу перед ответом. Там модель учитывает инструкции сильнее всего. Ползунок силы её не меняет."><i class="fa-solid fa-ban"></i><label for="dw-ban-depth-input">Запреты:</label><input type="number" id="dw-ban-depth-input" value="0" min="0" max="99"></div></div>
+                    </div>
                     <button type="button" class="dw-pv-open" title="Показать точный текст правил и запретов и глубину, на которой каждый уйдёт"><i class="fa-solid fa-eye"></i> Что уходит в ИИ</button>
-                </div>
+                </div></div>
                 <div class="dw-footer-controls">
                     <div class="dw-footer-title">Выбрано:</div>
-                    <div class="dw-depth-group"><div class="dw-depth-container" title="Глубина правил: на сколько сообщений от конца чата вставляются выбранные теги. Ползунок силы меняет её сам."><label for="dw-depth-input">Глубина:</label><input type="number" id="dw-depth-input" value="0" min="0" max="99"></div><div class="dw-depth-container dw-ban-depth" title="Глубина запретов: отдельный блок, вставляется на эту глубину. 0 значит в самом конце чата, сразу перед ответом. Там модель учитывает инструкции сильнее всего. Ползунок силы её не меняет."><i class="fa-solid fa-ban"></i><label for="dw-ban-depth-input">Запреты:</label><input type="number" id="dw-ban-depth-input" value="0" min="0" max="99"></div></div>
                 </div>
                 <div id="dw-selected-tags">Ничего не выбрано</div>
             </div>

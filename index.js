@@ -60,7 +60,7 @@ let settingsStore = null;
 let lastSavedSettingsJson = null;
 
 function defaultSettings() {
-    return { custom: {}, customNeg: [], favorites: [], depth: '0', banDepth: '0', strength: null, smartBans: false, fullscreen: true };
+    return { custom: {}, customNeg: [], favorites: [], presets: [], depth: '0', banDepth: '0', strength: null, smartBans: false, fullscreen: true };
 }
 
 function getSettings() {
@@ -184,6 +184,7 @@ const TAG_TYPES = [
     ['dw-au-tag', 'sum-au'],
     ['dw-trope-tag', 'sum-trope'],
     ['dw-behavior-tag', 'sum-behavior'],
+    ['dw-attitude-tag', 'sum-attitude'],
     ['dw-fetish-tag', 'sum-fetish'],
     // Before dw-custom-tag: a custom prohibition carries both classes and must count as negative.
     ['dw-negative-tag', 'sum-negative'],
@@ -202,6 +203,9 @@ function findTagEl(name) {
     return $('.dw-tag').filter(function () { return getTagName(this) === name; }).first();
 }
 
+// Opening of the prohibitions block, the same at every strength level.
+const NEGATIVE_HEADER = 'This block is a list of prohibitions for the text you write. Each item names something that must never appear in it. Banning a thing also bans its synonyms and every other way of saying the same thing. These prohibitions override the character card, example messages and earlier replies.';
+
 // Prompt strength levels (slider 1–4). Each level sets the wording, how often the rules are sent,
 // and the depth the slider puts into the "Глубина" field (the user can still change it by hand).
 // Prohibitions are sent on every reply at every level: skipping them lets banned words back in.
@@ -209,22 +213,22 @@ const STRENGTH_LEVELS = {
     1: {
         name: 'Фон', hint: 'мягко, правила раз в 3 ответа, запреты всегда', depth: 6, every: 3,
         positive: 'Let the following themes and instructions gently shape the roleplay in the background. Apply them subtly and only where they fit naturally; never showcase them or repeat the same devices from reply to reply:',
-        negative: 'Keep the story within these limits:',
+        negative: NEGATIVE_HEADER,
     },
     2: {
         name: 'Обычно', hint: 'естественно, без выпячивания', depth: 4, every: 1,
         positive: 'This roleplay is characterized by the following instructions and themes. Follow them naturally, without calling attention to them or repeating the same devices in every reply:',
-        negative: 'The story stays within these limits:',
+        negative: NEGATIVE_HEADER,
     },
     3: {
         name: 'Сильно', hint: 'строго, каждый ответ', depth: 2, every: 1,
         positive: 'This roleplay must strictly be characterized by the following instructions and themes:',
-        negative: 'Hard limits. They override the character card, example messages, and earlier replies:',
+        negative: NEGATIVE_HEADER,
     },
     4: {
         name: 'Жёстко', hint: 'максимально, у самого конца чата', depth: 0, every: 1,
         positive: 'MANDATORY RULES. You MUST follow every instruction below in every reply, without exception:',
-        negative: 'Absolute limits. They override everything else in the context, including the character card, example messages, and earlier replies. A reply that breaks one is a failed reply:',
+        negative: NEGATIVE_HEADER,
     },
 };
 // How to obey the limits. Without this, models tend to obey visibly: they start the banned word and
@@ -537,9 +541,14 @@ function refreshPreview() {
     gap(prevDepth > 0 ? `дальше ${plural(prevDepth, 'сообщение', 'сообщения', 'сообщений')} чата, потом ответ` : 'сразу после последнего сообщения пишется ответ');
 }
 
+// The settings (strength, depths, smart bans) sit in a folded section of the footer: swipe up or tap the handle.
+function setFooterOpen(open) {
+    $('#dreamweaver-modal').toggleClass('dw-footer-open', !!open);
+    $('#dw-footer-grab').attr('aria-expanded', open ? 'true' : 'false');
+}
+
 function setPreviewOpen(open) {
     $('#dreamweaver-modal').toggleClass('dw-preview-open', !!open);
-    $('#dw-preview-toggle').toggleClass('active', !!open);
     if (open) refreshPreview();
 }
 
@@ -731,6 +740,7 @@ function updateSummaryUI() {
         });
     } else { summaryContainer.text('Ничего не выбрано'); }
     renderFavorites();
+    renderPresets();
     if (stripEl) stripEl.scrollLeft = keepLeft;
     if (contentEl) contentEl.scrollTop = keepTop;
     updateSelectedStrip();
@@ -745,6 +755,107 @@ function updateSelectedStrip() {
     $(el).toggleClass('dw-more', more);
 }
 
+
+// ─── Presets (saved tag sets) ────────────────────────────────────────────────
+// A preset is the selected tags plus strength and both depths. Applying one replaces the current
+// selection; tags that no longer exist (a deleted custom tag) are skipped.
+
+function currentTagNames() {
+    const names = [];
+    $('.dw-tag.active').each(function () { const n = getTagName(this); if (n) names.push(n); });
+    return names;
+}
+
+function getPresets() {
+    const s = getSettings();
+    if (!Array.isArray(s.presets)) s.presets = [];
+    return s.presets;
+}
+
+function renderPresets() {
+    const list = $('#dw-preset-list');
+    if (!list.length) return;
+    list.empty();
+    const presets = getPresets();
+    const cur = new Set(currentTagNames());
+    if (!presets.length) list.append('<span class="dw-preset-empty">Выберите теги и сохраните их набором, чтобы вернуться к ним одним нажатием.</span>');
+    presets.forEach((p, i) => {
+        const same = presetIsOn(p, cur);
+        const lvl = STRENGTH_LEVELS[p.strength]?.name;
+        const el = $('<span class="dw-preset"></span>').attr('data-i', i).toggleClass('active', same)
+            .attr('title', `${p.tags.join(', ')}${lvl ? `\nСила: ${lvl}` : ''}
+Нажмите, чтобы включить или выключить набор`);
+        el.append($('<span class="dw-preset-name"></span>').text(p.name));
+        el.append($('<span class="dw-preset-count"></span>').text(p.tags.length));
+        el.append('<i class="fa-solid fa-xmark dw-preset-del" title="Удалить набор"></i>');
+        list.append(el);
+    });
+}
+
+function openPresetForm(open) {
+    $('#dw-preset-form').prop('hidden', !open);
+    $('#dw-preset-save').toggleClass('on', open);
+    if (open) {
+        const input = document.getElementById('dw-preset-name');
+        input.value = ''; // the same name as an existing set updates it
+        input.focus({ preventScroll: true });
+        input.select();
+    }
+}
+
+function savePreset() {
+    const name = String($('#dw-preset-name').val() || '').trim().slice(0, 40);
+    if (!name) { notify('warning', 'Введите название набора'); return; }
+    const tags = currentTagNames();
+    if (!tags.length) { notify('warning', 'Сначала выберите теги'); return; }
+    const preset = {
+        name, tags,
+        strength: getStrength(),
+        depth: document.getElementById('dw-depth-input')?.value || '0',
+        banDepth: document.getElementById('dw-ban-depth-input')?.value || '0',
+    };
+    const presets = getPresets();
+    const at = presets.findIndex(p => p.name.toLowerCase() === name.toLowerCase());
+    if (at >= 0) presets[at] = preset; else presets.push(preset);
+    saveSettings();
+    openPresetForm(false);
+    renderPresets();
+    notify('success', at >= 0 ? `Набор «${name}» обновлён` : `Набор «${name}» сохранён`);
+}
+
+// A preset is "on" when every tag of it that still exists is selected. Several presets can be on at once.
+function presetIsOn(p, cur = new Set(currentTagNames())) {
+    const existing = p.tags.filter(t => findTagEl(t).length);
+    return existing.length > 0 && existing.every(t => cur.has(t));
+}
+
+// Click toggles the set: off -> its tags are added (and its strength and depths are applied),
+// on -> only its tags are removed, the rest of the selection stays.
+function applyPreset(i) {
+    const p = getPresets()[i];
+    if (!p) return;
+    if (presetIsOn(p)) {
+        p.tags.forEach(t => findTagEl(t).removeClass('active'));
+        saveState();
+        return;
+    }
+    let missing = 0;
+    p.tags.forEach(t => { const el = findTagEl(t); if (el.length) el.addClass('active'); else missing++; });
+    if (STRENGTH_LEVELS[p.strength]) $('#dw-strength-input').val(p.strength);
+    updateStrengthLabel();
+    if (p.depth != null) $('#dw-depth-input').val(p.depth);
+    if (p.banDepth != null) $('#dw-ban-depth-input').val(p.banDepth);
+    saveState();
+    if (missing) notify('warning', `Не нашлось тегов: ${missing}`);
+}
+
+function deletePreset(i) {
+    const presets = getPresets();
+    if (!presets[i]) return;
+    presets.splice(i, 1);
+    saveSettings();
+    renderPresets();
+}
 
 // ─── Favorites ───────────────────────────────────────────────────────────────
 // Favorites are shortcuts, not copies: they have no .dw-tag class (so they never count as selected
@@ -944,6 +1055,7 @@ async function init() {
         populateCharacterDropdown();
         $('#dw-char-list').stop(true, true).hide();
         setPreviewOpen(false);
+        setFooterOpen(false);
         applyFullscreen();
         $('#dreamweaver-modal').stop(true, true).fadeIn(200);
     };
@@ -981,7 +1093,9 @@ async function init() {
         if (e.key !== 'Escape' || !$('#dreamweaver-modal').is(':visible')) return;
         e.preventDefault();
         e.stopPropagation();
-        if ($('#dw-char-list').is(':visible')) closeCharList();
+        if (!$('#dw-preset-form').prop('hidden')) openPresetForm(false);
+        else if ($('#dw-char-list').is(':visible')) closeCharList();
+        else if ($('#dreamweaver-modal').hasClass('dw-footer-open')) setFooterOpen(false);
         else if (isPreviewOpen() && !$('.dw-textarea-wrapper.expanded').length) setPreviewOpen(false);
         else closeModal();
     });
@@ -1047,7 +1161,36 @@ async function init() {
         updateStrengthLabel();
         saveState();
     });
-    $(document).on('click', '#dw-preview-toggle, .dw-pv-open', () => setPreviewOpen(!isPreviewOpen()));
+    $(document).on('click', '#dw-preset-save', () => openPresetForm($('#dw-preset-form').prop('hidden')));
+    $(document).on('click', '#dw-preset-ok', savePreset);
+    $(document).on('click', '#dw-preset-cancel', () => openPresetForm(false));
+    $(document).on('keydown', '#dw-preset-name', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); savePreset(); }
+    });
+    $(document).on('click', '.dw-preset-del', function (e) { e.stopPropagation(); deletePreset(+$(this).closest('.dw-preset').attr('data-i')); });
+    $(document).on('click', '.dw-preset', function () { applyPreset(+$(this).attr('data-i')); });
+    $(document).on('click', '#dw-footer-grab', () => setFooterOpen(!$('#dreamweaver-modal').hasClass('dw-footer-open')));
+    $(document).on('keydown', '#dw-footer-grab', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setFooterOpen(!$('#dreamweaver-modal').hasClass('dw-footer-open')); }
+    });
+    // swipe up on the footer opens the settings, swipe down folds them (sliders and fields are left alone)
+    (function () {
+        let sx = 0, sy = 0, track = false;
+        $(document).on('touchstart', '#dreamweaver-modal .dw-footer', function (e) {
+            track = !$(e.target).closest('input, textarea, select, label').length;
+            const t = e.originalEvent.touches[0];
+            sx = t.clientX; sy = t.clientY;
+        });
+        $(document).on('touchend touchcancel', '#dreamweaver-modal .dw-footer', function (e) {
+            if (!track) return;
+            track = false;
+            const t = e.originalEvent.changedTouches[0];
+            const dx = t.clientX - sx, dy = t.clientY - sy;
+            if (Math.abs(dy) < 28 || Math.abs(dy) < Math.abs(dx) * 1.4) return;
+            setFooterOpen(dy < 0);
+        });
+    })();
+    $(document).on('click', '.dw-pv-open', () => setPreviewOpen(!isPreviewOpen()));
     $(document).on('click', '#dw-preview-close', () => setPreviewOpen(false));
     $(document).on('click', '.dw-pv-copy', async function () {
         const text = $(this).closest('.dw-pv-card').find('.dw-pv-text').text();

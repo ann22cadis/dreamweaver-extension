@@ -167,7 +167,7 @@
     .dw-header-controls { gap: 14px; }
 }
 
-#dw-info-toggle, #dw-preview-toggle, #dw-close, #dw-power-toggle {
+#dw-info-toggle, #dw-close, #dw-power-toggle {
     cursor: pointer;
     font-size: 1.2em;
     color: #9CA3AF;
@@ -337,6 +337,7 @@
 /* Premium Muted Colors for Icons */
 .cat-genre .dw-cat-title i:first-child { color: #8da4c4; }
 .cat-behavior .dw-cat-title i:first-child { color: #c29f99; }
+.cat-attitude .dw-cat-title i:first-child { color: #d08fb0; }
 .cat-trope .dw-cat-title i:first-child { color: #8ebaaf; }
 .cat-style .dw-cat-title i:first-child { color: #e8d087; }
 .cat-fetish .dw-cat-title i:first-child { color: #b88585; }
@@ -513,6 +514,10 @@
 .cat-behavior .dw-behavior-tag:hover { border-color: #c29f99; color: #ffffff; background-color: rgba(194, 159, 153, 0.15); }
 .cat-behavior .dw-behavior-tag.active { background-color: #c29f99; color: #111827; border-color: #c29f99; font-weight: 600; box-shadow: 0 0 10px rgba(194, 159, 153, 0.3); }
 #dreamweaver-modal.show-descriptions .cat-behavior .dw-behavior-tag.active::after { color: rgba(17, 24, 39, 0.8); }
+
+.cat-attitude .dw-attitude-tag:hover { border-color: #d08fb0; color: #ffffff; background-color: rgba(208, 143, 176, 0.15); }
+.cat-attitude .dw-attitude-tag.active { background-color: #d08fb0; color: #111827; border-color: #d08fb0; font-weight: 600; box-shadow: 0 0 10px rgba(208, 143, 176, 0.3); }
+#dreamweaver-modal.show-descriptions .cat-attitude .dw-attitude-tag.active::after { color: rgba(17, 24, 39, 0.8); }
 
 .cat-trope .dw-trope-tag:hover { border-color: #8ebaaf; color: #ffffff; background-color: rgba(142, 186, 175, 0.15); }
 .cat-trope .dw-trope-tag.active { background-color: #8ebaaf; color: #111827; border-color: #8ebaaf; font-weight: 600; box-shadow: 0 0 10px rgba(142, 186, 175, 0.3); }
@@ -774,7 +779,7 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin-bottom: 14px;
+    margin-bottom: 8px;
 }
 
 .dw-footer-title {
@@ -935,6 +940,8 @@
 #dw-selected-tags {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
+    min-height: 32px; /* one tag row tall: empty and filled look the same, nothing jumps */
     gap: 8px;
     /* One row that scrolls to the right, so many selected tags never grow the footer. The total is in
        the title ("Выбрано: N"). The fade on the right edge shows there is more to scroll. */
@@ -966,6 +973,7 @@
 
 .sum-genre { background-color: #8da4c4; color: #111827; }
 .sum-behavior { background-color: #c29f99; color: #111827; }
+.sum-attitude { background-color: #d08fb0; color: #111827; }
 .sum-trope { background-color: #8ebaaf; color: #111827; }
 .sum-style { background-color: #e8d087; color: #111827; }
 .sum-fetish { background-color: #b88585; color: #111827; }
@@ -1112,8 +1120,6 @@
     }
 
 /* ─── Preview: what is sent to the chat ─── */
-#dw-preview-toggle.active { color: #63BABD; }
-#dw-preview-toggle:hover { color: #E5E7EB; }
 
 #dw-preview {
     display: none;
@@ -1206,12 +1212,13 @@
 /* The footer button that opens the preview: text, so it can be found */
 #dreamweaver-modal .dw-pv-open {
     flex-basis: 100%;
+    width: 100%;
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 8px;
     height: 38px;
-    margin-top: 8px;
+    margin: 0 0 12px;
     padding: 0 12px;
     background: transparent;
     border: 1px solid rgba(255, 255, 255, 0.15);
@@ -1224,3 +1231,98 @@
 }
 #dreamweaver-modal .dw-pv-open:hover { background: rgba(255, 255, 255, 0.06); border-color: rgba(99, 186, 189, 0.6); }
 #dreamweaver-modal .dw-pv-open .fa-solid { color: #63BABD; }
+
+/* Presets: saved tag sets */
+#dw-presets { margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+.dw-fav-label { margin: 0 0 10px; }
+.dw-presets-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
+.dw-presets-label { flex: none; display: flex; align-items: center; gap: 8px; font-size: 0.8em; color: #9CA3AF; }
+.dw-presets-label .fa-solid { font-size: 0.9em; color: #63BABD; }
+#dw-preset-list { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.dw-preset-empty { font-size: 0.75em; color: #6B7280; }
+.dw-preset {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 32px;
+    padding: 0 8px 0 12px;
+    border-radius: 8px;
+    background: #1f2937;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: #D1D5DB;
+    font-size: 0.85em;
+    cursor: pointer;
+    user-select: none;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.dw-preset:hover { border-color: rgba(255, 255, 255, 0.3); }
+.dw-preset.active { border-color: #63BABD; background: rgba(99, 186, 189, 0.12); color: #fff; }
+.dw-preset-name { white-space: nowrap; max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+.dw-preset-count { font-size: 0.8em; color: #63BABD; font-variant-numeric: tabular-nums; }
+.dw-preset-del { font-size: 0.8em; color: #6B7280; padding: 8px 6px; margin-right: -2px; border-radius: 4px; }
+.dw-preset-del:hover { color: #ef4444; }
+#dw-preset-save, #dw-preset-ok, #dw-preset-cancel {
+    flex: none;
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 8px;
+    border: 1px dashed rgba(255, 255, 255, 0.25);
+    background: transparent;
+    color: #9CA3AF;
+    font-size: 0.8em;
+    cursor: pointer;
+    white-space: nowrap;
+    box-shadow: none;
+}
+#dw-preset-save:hover, #dw-preset-save.on { color: #fff; border-color: #63BABD; }
+#dw-preset-save .fa-solid { margin-right: 6px; font-size: 0.85em; }
+#dw-preset-form { display: flex; gap: 8px; margin-top: 12px; }
+#dw-preset-form[hidden] { display: none; }
+#dw-preset-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 36px;
+    padding: 0 12px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    background: #111827;
+    color: #E5E7EB;
+    font-size: 16px;
+    box-shadow: none;
+}
+#dw-preset-name:focus { outline: none; border-color: #63BABD; }
+#dw-preset-ok { border-style: solid; border-color: #63BABD; color: #63BABD; height: 36px; }
+#dw-preset-cancel { height: 36px; border-style: solid; border-color: rgba(255, 255, 255, 0.15); }
+.dw-fav-label .fa-solid { color: #f5c542; }
+
+
+
+/* Footer: folded settings. Closed by default, only the selected tags show. */
+.dw-footer-grab {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    height: 22px;
+    margin: -10px 0 4px;
+    cursor: pointer;
+    touch-action: none;
+    -webkit-tap-highlight-color: transparent;
+}
+.dw-grab-bar { width: 36px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.2); transition: background-color 0.15s ease; }
+.dw-footer-grab:hover .dw-grab-bar { background: rgba(255, 255, 255, 0.4); }
+.dw-grab-chevron { position: absolute; right: 2px; font-size: 0.7em; color: #6B7280; transition: transform 0.25s ease; }
+#dreamweaver-modal.dw-footer-open .dw-grab-chevron { transform: rotate(180deg); }
+.dw-footer-settings {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows 0.25s ease;
+}
+.dw-footer-settings-inner { overflow: hidden; min-height: 0; visibility: hidden; transition: visibility 0s linear 0.25s; }
+#dreamweaver-modal.dw-footer-open .dw-footer-settings { grid-template-rows: 1fr; }
+#dreamweaver-modal.dw-footer-open .dw-footer-settings-inner { visibility: visible; transition-delay: 0s; }
+.dw-settings-label { font-size: 0.75em; font-weight: 500; text-transform: uppercase; letter-spacing: 0.5px; color: #9CA3AF; margin-bottom: 8px; }
+.dw-footer-settings .dw-settings-group { margin-bottom: 12px; }
+.dw-footer-settings .dw-depth-group { justify-content: flex-start; }
+@media (prefers-reduced-motion: reduce) { .dw-footer-settings, .dw-grab-chevron { transition: none; } }
