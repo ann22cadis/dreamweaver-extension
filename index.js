@@ -15,10 +15,21 @@ let currentTargetChar = 'all';
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
+// Names of the fixed tags never change: read once per element (this runs for every tag on every click).
+const tagNameCache = new WeakMap();
+
 function getTagName(el) {
-    const nameSpan = $(el).find('.dw-custom-tag-name');
-    if (nameSpan.length > 0) return nameSpan.text().trim();
-    return $(el).contents().filter(function () { return this.nodeType === 3; }).text().trim();
+    const node = el?.jquery ? el[0] : el;
+    if (!node) return '';
+    const cached = tagNameCache.get(node);
+    if (cached !== undefined) return cached;
+    const nameSpan = node.querySelector?.('.dw-custom-tag-name');
+    if (nameSpan) return nameSpan.textContent.trim(); // custom tags can be renamed: not cached
+    let text = '';
+    for (const c of node.childNodes) if (c.nodeType === 3) text += c.nodeValue;
+    text = text.trim();
+    if (node.classList?.contains('dw-tag')) tagNameCache.set(node, text);
+    return text;
 }
 
 function escapeHtml(str) {
@@ -60,7 +71,7 @@ let settingsStore = null;
 let lastSavedSettingsJson = null;
 
 function defaultSettings() {
-    return { custom: {}, customNeg: [], favorites: [], presets: [], depth: '0', banDepth: '0', strength: null, smartBans: false, fullscreen: true };
+    return { custom: {}, customNeg: [], favorites: [], presets: [], bannedWords: [], depth: '0', banDepth: '0', strength: null, smartBans: false, fullscreen: true };
 }
 
 function getSettings() {
@@ -185,6 +196,7 @@ const TAG_TYPES = [
     ['dw-trope-tag', 'sum-trope'],
     ['dw-behavior-tag', 'sum-behavior'],
     ['dw-attitude-tag', 'sum-attitude'],
+    ['dw-npc-tag', 'sum-npc'],
     ['dw-fetish-tag', 'sum-fetish'],
     // Before dw-custom-tag: a custom prohibition carries both classes and must count as negative.
     ['dw-negative-tag', 'sum-negative'],
@@ -199,8 +211,22 @@ function getTagType(el) {
     return '';
 }
 
+// Name → element of the fixed tags from template.html, built once: looking a tag up by scanning all
+// ~280 tags and reading their text took ~1.5 ms each and made opening the window and every prompt
+// build slow on phones. Custom tags change, so they are still looked up in their own small list.
+let tagIndex = null;
+
 function findTagEl(name) {
-    return $('.dw-tag').filter(function () { return getTagName(this) === name; }).first();
+    if (!tagIndex || !tagIndex.size) {
+        tagIndex = new Map();
+        $('.dw-tag:not(.dw-custom-item)').each(function () {
+            const n = getTagName(this);
+            if (n && !tagIndex.has(n)) tagIndex.set(n, this);
+        });
+    }
+    const el = tagIndex.get(name);
+    if (el) return $(el);
+    return $('#dw-custom-tags-container .dw-tag').filter(function () { return getTagName(this) === name; }).first();
 }
 
 // Opening of the prohibitions block, the same at every strength level.
@@ -332,7 +358,26 @@ function getRecentReplies(context) {
 }
 
 // Words/phrases of a detectable prohibition found in recent replies (unique, at most 8).
+// The recent replies change only when the chat does, but detection runs for every tag on every click,
+// every preview refresh and every prompt build: remember results until the replies change.
+const detectCache = new Map();
+let detectTexts = null;
+
+function cachedFor(texts) {
+    const same = detectTexts && texts.length === detectTexts.length && texts.every((s, i) => s === detectTexts[i]);
+    if (!same) { detectCache.clear(); detectTexts = texts.slice(); }
+    return detectCache;
+}
+
 function detectViolations(tag, texts) {
+    const cache = cachedFor(texts);
+    if (cache.has(tag)) return cache.get(tag);
+    const res = detectViolationsRaw(tag, texts);
+    cache.set(tag, res);
+    return res;
+}
+
+function detectViolationsRaw(tag, texts) {
     const found = new Set();
     for (const re of DETECTORS[tag] || []) {
         for (const text of texts) {
@@ -345,6 +390,98 @@ function detectViolations(tag, texts) {
         }
     }
     return [...found];
+}
+
+// ─── Banned words (the user's own list) ──────────────────────────────────────
+// One tag, "Banned Words", whose prompt is built from a list the user types in as chips.
+// The list is global, like presets. With smart bans on, only the words seen recently are sent.
+const BANNED_WORDS_TAG = 'Banned Words';
+
+function getBannedWords() {
+    const list = getSettings().bannedWords;
+    return Array.isArray(list) ? list.filter(w => typeof w === 'string' && w.trim()) : [];
+}
+
+// A word matches in any form: a trailing vowel/й/ь is dropped and up to 4 letters may follow
+// (взгляд → взгляда, взглядом; whisper → whispers, whispered). Phrases: each word the same way.
+function bannedWordRegex(word) {
+    const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const parts = word.trim().toLowerCase().split(/\s+/).map(w => {
+        if (w.length <= 4) return esc(w) + '\\p{L}{0,3}'; // short words: кот → кота, котом, но не котлета
+        return esc(w.replace(/[аеёиоуыэюяйьaeiouy]{1,2}$/u, '')) + '\\p{L}{0,4}';
+    });
+    return new RegExp('(?<!\\p{L})' + parts.join('\\s+') + '(?!\\p{L})', 'iu');
+}
+
+// Words of the list that appear in the given texts (all of them when texts is null).
+const bannedRegexCache = new Map();
+
+function bannedWordsFound(texts) {
+    const words = getBannedWords();
+    if (!texts) return words;
+    const cache = cachedFor(texts);
+    const key = '\u0000words:' + words.join('\u0001');
+    if (cache.has(key)) return cache.get(key);
+    const res = words.filter(w => {
+        let re = bannedRegexCache.get(w);
+        if (!re) { re = bannedWordRegex(w); bannedRegexCache.set(w, re); }
+        return texts.some(t => re.test(t));
+    });
+    cache.set(key, res);
+    return res;
+}
+
+function bannedWordsLine(words) {
+    return `- Prohibited: 'Banned words'. The text must not contain any of these words in any form, case or tense: ${words.map(w => `«${w}»`).join(', ')}. Rephrase the sentence so the word is not needed at all.`;
+}
+
+function renderBannedWords() {
+    const list = $('#dw-word-list').empty();
+    const words = getBannedWords();
+    $('#dw-word-count').text(words.length || '');
+    $('#dw-word-empty').toggle(words.length === 0);
+    words.forEach((w, i) => {
+        list.append($('<span class="dw-word"></span>').attr('data-index', i)
+            .append($('<span class="dw-word-text"></span>').text(w))
+            .append('<i class="fa-solid fa-xmark dw-word-del" title="Убрать"></i>'));
+    });
+}
+
+// Adds what is typed; a pasted list can be split by commas, semicolons or new lines.
+function addBannedWords(raw) {
+    const s = getSettings();
+    if (!Array.isArray(s.bannedWords)) s.bannedWords = [];
+    const have = new Set(s.bannedWords.map(w => w.toLowerCase()));
+    let added = 0;
+    String(raw).split(/[,;\n]/).map(w => w.replace(/\s+/g, ' ').trim().replace(/^[«"']+|[»"']+$/g, '').trim()).forEach(w => {
+        if (!w || have.has(w.toLowerCase())) return;
+        s.bannedWords.push(w.length > 80 ? w.slice(0, 81).replace(/\s+\S*$/, '') : w); // cut long phrases at a word boundary
+        have.add(w.toLowerCase());
+        added++;
+    });
+    if (added) { saveSettings(); renderBannedWords(); updateSummaryUI(); }
+    return added;
+}
+
+function isWordsWindowOpen() {
+    return !$('#dw-words-window').prop('hidden');
+}
+
+function setWordsWindowOpen(open) {
+    $('#dw-words-window').prop('hidden', !open);
+    if (!open) { $('#dw-word-input').val('').trigger('blur'); return; }
+    renderBannedWords();
+    // On phones the keyboard would pop up over the list right away: focus only with a real keyboard.
+    if (!PHONE_QUERY.matches) setTimeout(() => document.getElementById('dw-word-input')?.focus(), 0);
+}
+
+function removeBannedWord(i) {
+    const s = getSettings();
+    if (!Array.isArray(s.bannedWords) || i < 0 || i >= s.bannedWords.length) return;
+    s.bannedWords.splice(i, 1);
+    saveSettings();
+    renderBannedWords();
+    updateSummaryUI();
 }
 
 function targetedProhibition(tag, words) {
@@ -360,6 +497,11 @@ function compilePromptString(tagNames, targetChar, { strength = DEFAULT_STRENGTH
     tagNames.forEach(t => {
         if (customPromptsData[t]) {
             categorized[customNegative.has(t) ? 'sum-negative' : 'sum-custom'].push(`- ${customPromptsData[t]}`);
+            return;
+        }
+        if (t === BANNED_WORDS_TAG) {
+            const words = bannedWordsFound(recentTexts);
+            if (words.length) categorized['sum-negative'].push(bannedWordsLine(words));
             return;
         }
         if (promptsData[t]) {
@@ -517,7 +659,9 @@ function refreshPreview() {
             if (e.kind === 'bans' && isSmartBansOn()) {
                 // word prohibitions that are not in the block right now because their words were not seen
                 const recent = getRecentReplies(getContext());
-                const waiting = r.activeTags.filter(t => !customPromptsData[t] && DETECTORS[t] && getTagType(findTagEl(t)) === 'sum-negative' && !detectViolations(t, recent).length);
+                const waiting = r.activeTags.filter(t => t === BANNED_WORDS_TAG
+                    ? !bannedWordsFound(recent).length
+                    : !customPromptsData[t] && DETECTORS[t] && getTagType(findTagEl(t)) === 'sum-negative' && !detectViolations(t, recent).length);
                 if (waiting.length) card.append($('<div class="dw-pv-hint"></div>').text('Ждут, слов не нашлось в последних ответах: ' + waiting.join(', ') + '.'));
             }
         } else {
@@ -619,6 +763,7 @@ function loadState() {
         favoriteTags = Array.isArray(settings.favorites) ? settings.favorites.filter(n => typeof n === 'string') : [];
         if (chatId) migrateLegacyChatData(chatId);
         renderCustomTags();
+        renderBannedWords();
         if (!chatId) {
             // No chat open: don't keep showing the previous chat's selection.
             $('.dw-tag').removeClass('active');
@@ -643,7 +788,7 @@ function loadStateForTarget() {
 function applyTargetState(chatData) {
     const state = (currentTargetChar === 'all') ? (chatData.all || { enabled: true, tags: [] }) : (chatData.chars?.[currentTargetChar] || { enabled: true, tags: [] });
     $('.dw-tag').removeClass('active');
-    (state.tags || []).forEach(t => { $('.dw-tag').filter(function () { return getTagName(this) === t; }).addClass('active'); });
+    (state.tags || []).forEach(t => { findTagEl(t).addClass('active'); });
     $('#dw-power-toggle').toggleClass('active', state.enabled !== false);
     updateSummaryUI();
 }
@@ -731,7 +876,13 @@ function updateSummaryUI() {
             if (tag.inherited) el.attr('title', 'Глобальный тег — снимается в режиме «Глобально»');
             // Smart bans: show whether a detectable prohibition is currently sent or waiting.
             const name = tag.tag ?? tag.text;
-            if (recentTexts && DETECTORS[name] && el.hasClass('sum-negative') && !customPromptsData[name]) {
+            if (name === BANNED_WORDS_TAG) {
+                const all = getBannedWords();
+                const found = recentTexts ? bannedWordsFound(recentTexts) : all;
+                if (!all.length) el.addClass('sum-sleeping').attr('title', 'Список слов пуст: откройте его карандашом на теге Banned Words.');
+                else if (found.length) el.attr('title', recentTexts ? `Замечено в последних ответах: ${found.join(', ')}. Запрет отправляется.` : `Слов в списке: ${all.length}. Запрет отправляется.`);
+                else el.addClass('sum-sleeping').attr('title', `Ждёт: в последних ${SMART_WINDOW} ответах слов из списка не встречалось, поэтому не отправляется.`);
+            } else if (recentTexts && DETECTORS[name] && el.hasClass('sum-negative') && !customPromptsData[name]) {
                 const words = detectViolations(name, recentTexts);
                 if (words.length) el.attr('title', `Замечено в последних ответах: ${words.join(', ')}. Запрет отправляется.`);
                 else el.addClass('sum-sleeping').attr('title', `Ждёт: в последних ${SMART_WINDOW} ответах не встречалось, поэтому не отправляется.`);
@@ -1025,6 +1176,33 @@ function restoreOpenState() {
     all.each(function () { $(this).toggleClass('dw-open', open.has(sectionKey(this))); });
 }
 
+// The extension name is shown whenever it fits next to the buttons, and hidden only when it doesn't.
+function fitHeaderTitle() {
+    const header = document.querySelector('#dreamweaver-modal .dw-header');
+    const title = header?.querySelector('h3');
+    const controls = header?.querySelector('.dw-header-controls');
+    if (!title || !controls || !header.clientWidth) return;
+    header.classList.remove('dw-no-title');
+    const cs = getComputedStyle(header);
+    const room = header.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const need = title.scrollWidth + parseFloat(getComputedStyle(title).marginRight) + controls.offsetWidth;
+    header.classList.toggle('dw-no-title', need > room);
+}
+
+function watchHeaderTitle() {
+    const header = document.querySelector('#dreamweaver-modal .dw-header');
+    if (!header || typeof ResizeObserver === 'undefined') return;
+    let queued = false;
+    const ro = new ResizeObserver(() => {
+        if (queued) return;
+        queued = true;
+        requestAnimationFrame(() => { queued = false; fitHeaderTitle(); });
+    });
+    ro.observe(header);
+    const controls = header.querySelector('.dw-header-controls');
+    if (controls) ro.observe(controls); // the avatar button appears in group chats
+}
+
 function createUI() {
     if ($("#extensionsMenu").length > 0 && $("#dw-menu-item-container").length === 0) {
         $("#extensionsMenu").append(`<div id="dw-menu-item-container" class="extension_container interactable" tabindex="0"><div id="dw-menu-item" class="list-group-item flex-container flexGap5 interactable" tabindex="0"><div class="dw-icon-wrapper"><img src="${extensionFolderPath}img/icon.png" class="dw-menu-icon"></div><span>Dreamweaver</span></div></div>`);
@@ -1036,6 +1214,7 @@ async function init() {
     await loadPrompts();
     await loadHTML();
     addFavoriteStars();
+    watchHeaderTitle();
     setInterval(createUI, 1000);
     loadState();
     restoreOpenState();
@@ -1056,6 +1235,7 @@ async function init() {
         $('#dw-char-list').stop(true, true).hide();
         setPreviewOpen(false);
         setFooterOpen(false);
+        setWordsWindowOpen(false);
         applyFullscreen();
         $('#dreamweaver-modal').stop(true, true).fadeIn(200);
     };
@@ -1093,7 +1273,8 @@ async function init() {
         if (e.key !== 'Escape' || !$('#dreamweaver-modal').is(':visible')) return;
         e.preventDefault();
         e.stopPropagation();
-        if (!$('#dw-preset-form').prop('hidden')) openPresetForm(false);
+        if (isWordsWindowOpen()) setWordsWindowOpen(false);
+        else if (!$('#dw-preset-form').prop('hidden')) openPresetForm(false);
         else if ($('#dw-char-list').is(':visible')) closeCharList();
         else if ($('#dreamweaver-modal').hasClass('dw-footer-open')) setFooterOpen(false);
         else if (isPreviewOpen() && !$('.dw-textarea-wrapper.expanded').length) setPreviewOpen(false);
@@ -1164,6 +1345,40 @@ async function init() {
     $(document).on('click', '#dw-preset-save', () => openPresetForm($('#dw-preset-form').prop('hidden')));
     $(document).on('click', '#dw-preset-ok', savePreset);
     $(document).on('click', '#dw-preset-cancel', () => openPresetForm(false));
+    // Phone keyboards: Enter / "Done" is caught as a form submit (Android keyboards often send no usable
+    // keydown), a typed comma is caught on input, and the buttons keep the focus so the keyboard does
+    // not close and shift the layout between the tap and the click.
+    $(document).on('submit', '#dw-word-form', function (e) {
+        e.preventDefault();
+        const input = document.getElementById('dw-word-input');
+        addBannedWords(input.value);
+        input.value = '';
+    });
+    $(document).on('input', '#dw-word-input', function () {
+        if (!/[,;]/.test(this.value)) return;
+        const parts = this.value.split(/[,;]/);
+        const rest = parts.pop();
+        addBannedWords(parts.join(','));
+        this.value = rest.trimStart();
+    });
+    $(document).on('keydown', '#dw-word-input', function (e) {
+        if (e.key === 'Escape' && this.value) { e.preventDefault(); e.stopPropagation(); this.value = ''; }
+    });
+    $(document).on('paste', '#dw-word-input', function (e) {
+        const text = (e.originalEvent || e).clipboardData?.getData('text') || '';
+        if (!/[\n]/.test(text)) return; // commas are handled on input; a list in lines would lose its breaks
+        e.preventDefault();
+        addBannedWords(text);
+    });
+    $(document).on('mousedown', '#dw-word-add, .dw-word-del', function (e) { e.preventDefault(); });
+    $(document).on('click', '.dw-words-edit', function (e) { e.stopPropagation(); setWordsWindowOpen(true); });
+    $(document).on('click', '#dw-words-close', () => setWordsWindowOpen(false));
+    $(document).on('click', '#dw-words-window', function (e) { if (e.target === this) setWordsWindowOpen(false); });
+    $(document).on('click', '.dw-word-del', function (e) {
+        e.stopPropagation();
+        removeBannedWord(parseInt($(this).closest('.dw-word').attr('data-index'), 10));
+    });
+
     $(document).on('keydown', '#dw-preset-name', function (e) {
         if (e.key === 'Enter') { e.preventDefault(); savePreset(); }
     });
@@ -1223,7 +1438,7 @@ async function init() {
     $(document).on('click', '.dw-summary-tag', function() {
         if ($(this).hasClass('sum-inherited')) return; // belongs to the global set, not this character
         const txt = $(this).attr('data-tag') ?? $(this).text();
-        $('.dw-tag').filter(function(){return getTagName(this)===txt;}).removeClass('active');
+        findTagEl(txt).removeClass('active');
         saveState();
     });
     // Accordions: just toggle a class. Showing/hiding and the reveal animation are pure CSS
